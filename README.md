@@ -66,11 +66,26 @@ codex plugin add skills@baeksang-skills
 
 ### 다른 에이전트 / 편집 가능한 설치
 
+`add --list`는 저장소에서 설치할 수 있는 이름을 보여 주고, `list`는 현재 프로젝트에 설치된 이름을 보여 줍니다. 설치할 에이전트와 같은 범위의 목록을 먼저 확인하세요. 아래는 Codex 예시입니다.
+
 ```sh
-npx skills@latest add Mrbaeksang/skills
+npx skills@latest add Mrbaeksang/skills --list
+npx skills@latest list --agent codex
 ```
 
-설치 도구가 안내하는 에이전트를 선택합니다. 전역 설치는 `-g`를 추가하세요. 호스트마다 사용 가능한 도구와 실행 환경은 다릅니다.
+설치할 이름이 비어 있으면 `--agent`와 `--skill`로 대상을 지정하세요.
+
+```sh
+npx skills@latest add Mrbaeksang/skills --agent codex --skill review
+```
+
+선택한 에이전트의 설치 범위에 동명 스킬이 있으면 기존 폴더와 로컬 수정이 덮어써집니다. 에이전트 환경에서는 CLI가 확인 없이 진행할 수 있습니다. 이름이 겹치면 그 스킬을 선택에서 빼거나, 하나씩 아직 쓰지 않는 이름으로 설치하세요. 예를 들어 기존 `build`를 보존하면서 새 스킬을 설치하려면 다음과 같이 실행합니다.
+
+```sh
+npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename baeksang-build
+```
+
+전역 설치가 필요하면 설치된 이름을 조회하는 `list`와 실제 설치하는 `add`에 모두 `-g`를 붙이세요.
 
 ## 무엇을 부를까
 
@@ -201,11 +216,19 @@ codex plugin add skills@baeksang-skills
 
 **npx 설치**
 
+프로젝트에 설치했다면 그 프로젝트 폴더에서 실행하세요.
+
 ```sh
-npx skills@latest update
+npx skills@latest update --project --source Mrbaeksang/skills
 ```
 
-업데이트 후 새 세션을 시작하세요. npx update는 같은 도구가 관리하는 다른 스킬도 갱신할 수 있습니다. Claude marketplace 자동 업데이트는 `/plugin`에서 별도로 설정합니다. [변경 내역](CHANGELOG.md)
+전역으로 설치했다면 다음 명령을 사용하세요.
+
+```sh
+npx skills@latest update --global --source Mrbaeksang/skills
+```
+
+두 명령 모두 지정한 범위에서 `Mrbaeksang/skills` 출처만 갱신합니다. 업데이트 후 새 세션을 시작하세요. Claude marketplace 자동 업데이트는 `/plugin`에서 별도로 설정합니다. [변경 내역](CHANGELOG.md)
 
 ## 검증과 기여
 

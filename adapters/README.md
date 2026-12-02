@@ -1,6 +1,6 @@
 # Baeksang Skills
 
-Ten directly callable workflow skills: `talk`, `shape`, `spec`, `ticket`, `build`,
+Twelve directly callable workflow skills: `setup`, `talk`, `shape`, `spec`, `ticket`, `build`,
 `diagnose`, `improve`, `review`, `craft`, `visual-brief`, and `present`. Use `craft` to create or improve reusable
 skills and verify their behavior; no prior shape or build invocation is required.
 Use `visual-brief` for readable personal notes and shared documents and standalone HTML.
@@ -17,8 +17,9 @@ select the installed skill by its source and invoke `$talk`, `$build`, and the
 equivalent names. Specialist references share the same canonical procedures as direct
 calls. Loading a reference is not spawning a subagent or proof of a native skill call.
 
-Install through the native marketplace or `npx skills@latest add Mrbaeksang/skills`;
-see the source repository for host-specific commands. No package build is required.
+The repository's [installation guide](https://github.com/Mrbaeksang/skills#%EC%84%A4%EC%B9%98)
+covers native marketplace setup and installing individual skills with `npx`.
+No package build is required.
 Report in chat by default. Do not generate unsolicited analysis Markdown or HTML
 reports. Load the included agent-records procedure only for persistence, handoff,
 or important decisions; reuse existing issues before adding local scratch records.
