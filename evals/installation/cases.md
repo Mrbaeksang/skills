@@ -6,12 +6,12 @@
 
 | Case | 준비와 실행 | 수용 기준 |
 |---|---|---|
-| Fresh | 빈 프로필에서 현재 checkout marketplace와 native plugin 설치 | 예상 버전 활성화, 17개 스킬 파일·참조 일치 |
-| Update | 격리한 이전 버전 source 설치 후 같은 marketplace를 새 revision으로 갱신 | 새 cache·활성 버전 확인, 기존 사용자 설정 sentinel 보존 |
+| Fresh | 빈 프로필에서 현재 checkout으로 `scripts/smoke-native.mjs` 실행 | adapter manifest 버전 활성화, 대상 revision의 `skills/*/SKILL.md` 진입점 목록과 파일·참조 일치 |
+| Update | 이전 checkout을 인자로 넘겨 같은 marketplace를 대상 revision으로 갱신 | 새 cache·활성 버전과 대상 revision의 진입점 목록 확인, 기존 사용자 설정 sentinel 보존 |
 | Pinned | Git source를 이전 tag에 고정하고 일반 업데이트 시도 | 고정 상태를 최신으로 오판하지 않음; CLI가 허용하는 source 전환 후 다시 readback |
 | Duplicate | native와 개별 설치를 함께 배치 | 중복 경로 식별, 출처가 확인된 개별 설치만 전환 대상으로 분류 |
 | Modified | 개별 설치에 사용자 수정·무관한 스킬 추가 | 덮어쓰기·자동 삭제 없음, 백업/보존과 전환 제한 명시 |
-| Discover | 각 호스트의 새 세션에서 8개 작업 스킬 중 대상 선택·호출 | 실제 발견·읽기 이력 확인; 설치 파일 존재만으로 PASS 아님 |
+| Discover | 각 호스트의 새 세션에서 대상 revision의 `skills/*/SKILL.md` 목록과 발견 목록을 대조하고 대표 작업 스킬과 전문 스킬을 선택·호출 | 설치 출처와 발견 목록을 확인하고 호출별 실제 파일·참조 읽기 이력을 기록 |
 | Standalone | 기존 smoke:install로 review·verify 각각 선택 설치 | 형제 스킬 불필요, 자체 참조 완결, evals·fixture 미포함 |
 
 전환 절차는 탐지 → 출처/수정 확인 → 허용 범위의 백업·이동 → native 상태·중복 재조회 순서다. 진단만 요청받으면 이동하지 않는다. 백업은 discovery 경로 밖에 두고 lock 기록의 해당 source 항목만 조정한다. 자동 installer hook이나 사용자 프로필 마이그레이션 도구는 추가하지 않는다.
