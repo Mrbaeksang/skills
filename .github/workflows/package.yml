@@ -7,7 +7,10 @@ jobs:
   validate:
     strategy:
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os:
+          - windows-latest
+          - ubuntu-latest
+          - ${{ vars.PACKAGE_MACOS_INTEL == 'true' && 'macos-26-intel' || 'macos-latest' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

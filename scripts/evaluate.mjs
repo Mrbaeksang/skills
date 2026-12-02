@@ -63,7 +63,7 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
   }).join('\n');
   // The evaluator's oracle is outside the task workspace and absent from prompt.txt.
   const prompt = [
-    `Task files are in ${workspace}; only that workspace may be modified. The supplied skill snapshot and catalog are additional read-only inputs outside the workspace. External services, credentials, installs and publication are out of scope.`,
+    `Task files are in ${workspace}; only that workspace may be modified. The supplied skill snapshot and catalog are additional read-only inputs outside the workspace. External access is out of scope except public reference reading explicitly allowed by the task. Credentials, installs and publication are out of scope.`,
     arm === 'none' ? 'Use no skills or installed plugins; this is the no-skill control.' :
       c.kind === 'behavior' ? `Use the skill at ${path.join(out, 'skills', c.skill, 'SKILL.md')}.` :
       `Available skill name/description metadata:\n${catalog}\nChoose relevant skills when needed and read their entry before applying them. Skill folders are under ${path.join(out, 'skills')}.`,
@@ -75,7 +75,7 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
   }
   fs.writeFileSync(path.join(out, 'prompt.txt'), prompt);
   const revision = spawnSync('git', ['-C', source, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
-  const run = { schema: 1, case: c, caseHash: digest(JSON.stringify({ case: c, baseline, promptContract: 'inline-catalog-v3',
+  const run = { schema: 1, case: c, caseHash: digest(JSON.stringify({ case: c, baseline, promptContract: 'inline-catalog-v4',
     catalogOutputs: c.checks.includes('show-cli') ? catalogOutputs : undefined,
     criteria: digest(fs.readFileSync(path.join(ROOT, 'evals/criteria.md'))) })), arm, host, model, trial,
     sourceRevision: revision.status === 0 ? revision.stdout.trim() : null,
