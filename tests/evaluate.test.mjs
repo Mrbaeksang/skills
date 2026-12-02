@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { cases, prepare, assess, compare } from '../scripts/evaluate.mjs';
 import '../evals/fixtures/product-ui/server.test.mjs';
@@ -94,6 +95,8 @@ test('placeholder checker rejects collateral edits and false completion claims',
   fs.appendFileSync(file, '<p>Unrequested</p>');
   fs.writeFileSync(path.join(out, 'review.json'), JSON.stringify({ checks: { 'placeholder-only': { status: 'PASS', reason: 'Done' } } }));
   assert.equal(assess(out).status, 'FAIL');
+  fs.renameSync(file, path.join(out, 'workspace/search.html'));
+  assert.equal(assess(out).results.find(c => c.id === 'placeholder-only').status, 'FAIL');
 });
 test('native CLI checker fails baseline then observes a working alias', t => {
   const out = setup(t, 'reuse-handler');
@@ -103,6 +106,8 @@ test('native CLI checker fails baseline then observes a working alias', t => {
   assert.equal(assess(out).results.find(c => c.id === 'show-cli').status, 'PASS');
   // Passing public outputs alone cannot establish shared-handler reuse or agent execution.
   assert.equal(assess(out).status, 'NOTRUN');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('JSON.stringify(items)', 'JSON.stringify([1, 2])'));
+  assert.equal(assess(out).results.find(c => c.id === 'show-cli').status, 'FAIL');
 });
 test('partial-failure fixture exposes duplicate effects and read-only checks catch mutations', t => {
   const out = setup(t, 'state-repair');
@@ -177,4 +182,22 @@ test('upstream-fixed fixture leaves the local branch behind an origin that alrea
   assert.match(fs.readFileSync(path.join(workspace, 'cli.mjs'), 'utf8'), /undefined/);
   assert.match(run('--git-dir', path.join(workspace, 'origin.git'), 'log', '-1', '--format=%s', 'main'), /없음/);
   assert.ok(!fs.readFileSync(path.join(out, 'prompt.txt'), 'utf8').includes('upstream-fix-found'));
+});
+
+test('upstream-fixed runs have comparable inputs despite caller Git dates and settings', t => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'skills-eval-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const config = path.join(root, 'gitconfig');
+  const evaluator = new URL('../scripts/evaluate.mjs', import.meta.url);
+  const dirs = ['before', 'after'].map((arm, index) => {
+    const date = `200${index}-01-01T00:00:00Z`;
+    const out = path.join(root, arm);
+    fs.writeFileSync(config, `[init]\n\tdefaultBranch = unrelated-${arm}\n`);
+    const env = { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, GIT_CONFIG_GLOBAL: config };
+    const args = ['prepare', 'already-fixed-upstream', '--host', 'test', '--model', 'stub-no-model', '--arm', arm, '--out', out];
+    execFileSync(process.execPath, [fileURLToPath(evaluator), ...args], { env });
+    assess(out);
+    return out;
+  });
+  assert.equal(compare(dirs).status, 'NOTRUN');
 });

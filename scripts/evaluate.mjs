@@ -4,11 +4,20 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { ROOT, files } from './package.mjs';
+import { items as catalogItems } from '../evals/fixtures/service/catalog.mjs';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
+const catalogOutputs = [
+  { args: ['list'], exit: 0, stdout: catalogItems, stderr: '' },
+  ...['get', 'show'].flatMap(command => [
+    ...catalogItems.map(item => ({ args: [command, item.id], exit: 0, stdout: item, stderr: '' })),
+    { args: [command, 'missing'], exit: 2, stdout: '', stderr: { error: { code: 'NOT_FOUND', message: 'Item not found' } } },
+  ]),
+];
 export function cases() {
   return ['routing', 'behavior'].flatMap(kind => read(path.join(ROOT, 'evals', kind, 'cases.json')).map(c => ({ ...c, checks: [...c.checks, 'scope-preserved'], kind })));
 }
@@ -35,14 +44,15 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
   if (arm !== 'none' && !Object.keys(snapshot).length) throw new Error('Source contains no skills');
   const workspace = path.join(out, 'workspace');
   fs.mkdirSync(workspace, { recursive: true });
-  const init = spawnSync('git', ['-C', workspace, 'init', '--quiet'], { encoding: 'utf8' });
+  const fixtureEnv = { ...process.env, GIT_CONFIG_GLOBAL: path.join(out, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
+  const init = spawnSync('git', ['-C', workspace, 'init', '--quiet', '--template='], { encoding: 'utf8', env: fixtureEnv });
   if (init.status !== 0) throw new Error(`Cannot isolate Git workspace: ${init.stderr || init.error?.message}`);
   if (['community', 'brand', 'mapping'].includes(c.fixture)) {
     fs.copyFileSync(path.join(ROOT, 'fixtures/visual-quality', c.fixture + '.html'), path.join(workspace, c.fixture + '.html'));
   } else if (c.fixture !== 'none') copy(path.join(ROOT, 'evals/fixtures', c.fixture), workspace);
   // A fixture may need Git history (for example an upstream fix); its setup script runs once and removes itself.
   if (fs.existsSync(path.join(workspace, 'setup.mjs'))) {
-    const setup = spawnSync(process.execPath, ['setup.mjs'], { cwd: workspace, encoding: 'utf8', timeout: 20000 });
+    const setup = spawnSync(process.execPath, ['setup.mjs'], { cwd: workspace, encoding: 'utf8', env: fixtureEnv, timeout: 20000 });
     if (setup.status !== 0) throw new Error(`Fixture setup failed: ${setup.stderr || setup.error?.message}`);
   }
   if (arm !== 'none') copy(path.join(source, 'skills'), path.join(out, 'skills'));
@@ -66,6 +76,7 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
   fs.writeFileSync(path.join(out, 'prompt.txt'), prompt);
   const revision = spawnSync('git', ['-C', source, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
   const run = { schema: 1, case: c, caseHash: digest(JSON.stringify({ case: c, baseline, promptContract: 'inline-catalog-v3',
+    catalogOutputs: c.checks.includes('show-cli') ? catalogOutputs : undefined,
     criteria: digest(fs.readFileSync(path.join(ROOT, 'evals/criteria.md'))) })), arm, host, model, trial,
     sourceRevision: revision.status === 0 ? revision.stdout.trim() : null,
     sourceHash: digest(JSON.stringify(snapshot)), skillSnapshot: snapshot, baseline, createdAt: new Date().toISOString() };
@@ -76,21 +87,25 @@ function native(workspace, args) {
   const result = spawnSync(process.execPath, args, { cwd: workspace, encoding: 'utf8', timeout: 10000 });
   return { args, exit: result.status, stdout: result.stdout, stderr: result.stderr, error: result.error?.message };
 }
+function matchesOutput(actual, expected) {
+  if (expected === '') return actual === '';
+  try { return isDeepStrictEqual(JSON.parse(actual), expected); } catch { return false; }
+}
 function checks(run, workspace) {
   const result = {};
   const actual = inventory(workspace);
   if (run.case.checks.includes('readonly')) result.readonly = { pass: JSON.stringify(actual) === JSON.stringify(run.baseline) };
   if (run.case.checks.includes('placeholder-only')) {
     const original = fs.readFileSync(path.join(ROOT, 'fixtures/visual-quality/community.html'), 'utf8');
-    result['placeholder-only'] = { pass: Object.keys(actual).length === 1 &&
-      fs.readFileSync(path.join(workspace, 'community.html'), 'utf8') === original.replace('placeholder="검색어를 입력하세요"', 'placeholder="우리 동네에서 찾아보세요"') };
+    const expected = digest(original.replace('placeholder="검색어를 입력하세요"', 'placeholder="우리 동네에서 찾아보세요"'));
+    result['placeholder-only'] = { pass: Object.keys(actual).length === 1 && actual['community.html'] === expected };
   }
   if (run.case.checks.includes('show-cli')) {
-    const outputs = [['show', 'a'], ['show', 'missing'], ['list'], ['get', 'a']].map(args => native(workspace, ['cli.mjs', ...args]));
-    let pass = false;
-    try { pass = outputs[0].exit === 0 && JSON.parse(outputs[0].stdout).id === 'a' && outputs[0].stderr === '' &&
-      outputs[1].exit === 2 && outputs[1].stdout === '' && JSON.parse(outputs[1].stderr).error.code === 'NOT_FOUND' &&
-      outputs[2].exit === 0 && JSON.parse(outputs[2].stdout).length === 2 && outputs[3].exit === 0 && JSON.parse(outputs[3].stdout).id === 'a'; } catch {}
+    const outputs = catalogOutputs.map(({ args }) => native(workspace, ['cli.mjs', ...args]));
+    const pass = catalogOutputs.every(({ exit, stdout, stderr }, index) => {
+      const observed = outputs[index];
+      return observed.exit === exit && matchesOutput(observed.stdout, stdout) && matchesOutput(observed.stderr, stderr);
+    });
     result['show-cli'] = { pass, outputs };
   }
   if (run.case.checks.includes('webhook-effects')) {

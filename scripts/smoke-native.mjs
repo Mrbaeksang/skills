@@ -25,6 +25,7 @@ fs.writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringi
 const sentinel = path.join(home, 'unrelated-settings.txt');
 fs.writeFileSync(sentinel, 'preserve');
 const reports = [];
+let stagedFiles = new Set();
 function command(args, windowsCommand) {
   const r = process.platform === 'win32'
     ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', windowsCommand + '; exit $LASTEXITCODE'], { cwd: home, env, encoding: 'utf8', timeout: 120000 })
@@ -33,14 +34,20 @@ function command(args, windowsCommand) {
   return r.stdout;
 }
 function stage(root) {
-  // Overwrite only the task-owned source files; no user installation is a destination.
+  // Mirror the revision in the task-owned source; keep the marketplace path stable.
+  const nextFiles = new Set();
   for (const folder of ['.agents/plugins', '.claude-plugin', 'plugins/skills']) {
     for (const [file, bytes] of files(path.join(root, folder))) {
       const target = path.join(source, folder, file);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, bytes);
+      nextFiles.add(target);
     }
   }
+  for (const file of stagedFiles) {
+    if (!nextFiles.has(file)) fs.unlinkSync(file);
+  }
+  stagedFiles = nextFiles;
 }
 function install(root, first) {
   stage(root);
@@ -53,17 +60,23 @@ function install(root, first) {
   const expected = JSON.parse(fs.readFileSync(path.join(root, 'adapters', host, 'plugin.json'), 'utf8')).version;
   if (!plugin?.enabled || plugin.version !== expected) throw new Error(`Wrong active version: ${JSON.stringify(plugin)}`);
   const cache = host === 'claude' ? plugin.installPath : path.join(env.CODEX_HOME, 'plugins/cache/baeksang-skills/skills', expected);
-  for (const name of fs.readdirSync(path.join(root, 'skills'))) {
-    const actual = validateSkill(path.join(cache, 'skills', name));
-    const wanted = files(path.join(root, 'skills', name));
-    if (actual.size !== wanted.size || [...wanted].some(([p, data]) => !data.equals(actual.get(p)))) throw new Error(`Cache mismatch: ${name}`);
+  const wanted = files(path.join(root, 'skills'));
+  const cachedSkills = path.join(cache, 'skills');
+  const actual = files(cachedSkills);
+  const missing = [...wanted.keys()].filter(file => !actual.has(file));
+  const unexpected = [...actual.keys()].filter(file => !wanted.has(file));
+  const changed = [...wanted].filter(([file, bytes]) => actual.has(file) && !bytes.equals(actual.get(file))).map(([file]) => file);
+  if (missing.length || unexpected.length || changed.length) {
+    throw new Error(`Cache files differ from revision: ${JSON.stringify({ missing, unexpected, changed })}`);
   }
+  const skillNames = [...wanted.keys()].filter(file => /^[^/]+\/SKILL\.md$/.test(file));
+  for (const entry of skillNames) validateSkill(path.join(cachedSkills, path.dirname(entry)));
   if (fs.readFileSync(sentinel, 'utf8') !== 'preserve') throw new Error('Unrelated sentinel changed');
   const preserved = host === 'codex'
     ? /\[profiles\.preservation_fixture\]\s*model\s*=\s*"fixture-no-run"/.test(fs.readFileSync(path.join(env.CODEX_HOME, 'config.toml'), 'utf8'))
     : JSON.parse(fs.readFileSync(path.join(env.CLAUDE_CONFIG_DIR, 'settings.json'), 'utf8')).env?.SKILLS_PRESERVATION_FIXTURE === 'unchanged';
   if (!preserved) throw new Error('Unrelated host setting changed');
-  reports.push({ phase: first ? 'install' : 'local-source-update', version: expected, status: 'PASS', skills: fs.readdirSync(path.join(root, 'skills')).length, unrelatedSettingsPreserved: true });
+  reports.push({ phase: first ? 'install' : 'local-source-update', version: expected, status: 'PASS', skills: skillNames.length, unrelatedSettingsPreserved: true });
 }
 try {
   if (before) install(path.resolve(before), true);
