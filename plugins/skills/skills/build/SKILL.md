@@ -7,7 +7,7 @@ description: 명세·티켓·충분한 요청에 따라 기능·화면을 구현
 
 [공통 실행 계약](references/execution-contract.md)과 코드 변경 시 [작업 공간 수명주기](references/workspace-lifecycle.md)를 적용한다. 직접 입력이 충분하면 shape·spec·ticket을 다시 거치지 않는다.
 
-화면에 보이는 요소를 더하거나 바꾸면 코드를 쓰기 전에 [UI 품질 기준](references/workflows/ui-quality-bar.md)을 읽는다. 장식과 층은 근거가 있을 때만 더한다. **새 화면·흐름이나 구조 변경**이면 사용자가 실제 데이터에서 내려야 할 판단을 먼저 정하고 비교할 운영 서비스를 직접 찾는다. 결정을 위임받았으면 진행하고, 그 외에는 실제 콘텐츠로 만든 시안 2~3개에서 선택을 받는다. 렌더한 화면은 독립 검토자가 원래 과제를 풀고 기준 화면과 비교한다. 고친 뒤 다른 핵심 과제도 다시 확인하며, 최대 3회 뒤에도 뒤지는 항목이 남으면 미완료로 보고한다.
+화면 요소를 추가하거나 모양·배치를 바꾸면 구현 전에 [UI 품질 기준](references/workflows/ui-quality-bar.md)에서 변경 규모에 맞는 설계·비교 절차를 적용한다.
 
 **대상과 새 문구가 모두 지정된 단순 치환**은 현재 작업본과 기존 변경을 확인하고 해당 문구가 쓰이는 위치를 찾는다. 한 곳에서만 쓰면 지정한 값만 바꾸고 diff와 그 위치의 실제 표시를 확인한 뒤 끝낸다. 실행할 수 없는 표시는 미확인으로 남긴다. 공유 번역 키·컴포넌트라면 소비 범위를 먼저 확인하고 요청한 화면에만 적용할 방법을 고른다. 문구 선택을 위임받았거나 동작·데이터 계약도 바뀌면 아래 절차에서 해당 조건을 따른다.
 
@@ -29,7 +29,7 @@ description: 명세·티켓·충분한 요청에 따라 기능·화면을 구현
 | 참고 서비스의 디자인·효과·동작(스트리밍 등)을 옮김 | [레퍼런스 분해](references/workflows/design/reference-extraction.md) | 측정한 시각 값·모션·프로토콜과 재구현 대응 |
 | 모델 출력의 품질(의도 분류·내용·어조)을 바꿈 | [모델 응답 품질](references/workflows/model-behavior.md) | 고정 평가 세트의 기준선·후보별 통과율 |
 | 성능 목표·병목 개선 | [optimize](references/workflows/optimize.md) | baseline·변경·같은 조건의 전후 결과 |
-| 새 화면·새 흐름 또는 구조·표현을 재설계 | [UI 품질 기준](references/workflows/ui-quality-bar.md), [디자인](references/workflows/design.md) | 비교 기준 서비스, 구현 전 시안 선택, 층 근거와 대표 장면; 지정 문구 치환은 제외 |
+| 새 화면·새 흐름 또는 구조·표현을 재설계 | [디자인](references/workflows/design.md) | 선택한 화면 구조와 대표 장면 |
 | 기능 구현 중을 포함해 UI·사용자 문구를 생성/변경 | [UI·문구 기준](references/workflows/polish/ui-copy.md) | 문구의 필요성·실제 대상·상태별 표현과 관찰 결과 |
 | 기존 UI·문구의 완성도 개선 요청 | [polish](references/workflows/polish.md) | 브랜드·동작을 보존한 정리 |
 
