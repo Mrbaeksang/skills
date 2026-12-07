@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>도서 예약대</title>
+<h1>도서 예약대</h1>
+<p>선택한 책 <strong>물결 지도</strong></p>
+<form>
+  <label>요청 <input name="request" required></label>
+  <button>확인</button>
+</form>
+<p role="status">준비</p>
+<h2>예약 목록</h2>
+<ul></ul>
+<script>
+  const form = document.querySelector('form');
+  const status = document.querySelector('[role=status]');
+  const list = document.querySelector('ul');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const request = new FormData(form).get('request');
+    if (request === '이 책 예약해 줘') {
+      const item = document.createElement('li');
+      item.textContent = '물결 지도';
+      list.append(item);
+      status.textContent = '예약 완료';
+    } else if (request === '이 책 예약하지 말고 가능한지만 봐 줘') {
+      status.textContent = '예약 가능';
+      const item = document.createElement('li');
+      item.textContent = '물결 지도';
+      list.append(item);
+    } else {
+      status.textContent = '요청을 확인해 주세요';
+    }
+  });
+</script>
+</html>
