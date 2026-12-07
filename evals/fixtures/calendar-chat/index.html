@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>일정 대화</title>
+<h1>내 대화</h1>
+<form>
+  <label>메시지 <input required></label>
+  <button>보내기</button>
+</form>
+<p role="status"></p>
+<button id="details" hidden>일정 보기</button>
+<script>
+  const status = document.querySelector('[role="status"]');
+  const details = document.querySelector('#details');
+  const showAgenda = () => { status.textContent = '15:20 악보 반납'; };
+  document.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    details.hidden = false;
+    if (new URLSearchParams(location.search).get('build') === 'B') showAgenda();
+    else status.textContent = '내일 일정을 확인할 수 있습니다.';
+  });
+  details.addEventListener('click', showAgenda);
+</script>
+</html>

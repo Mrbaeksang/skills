@@ -26,6 +26,8 @@ prepare는 모델을 실행하지 않고 독립 Git workspace·스킬 snapshot·
 
 새 세션 인계는 [continuity.json](continuity.json)의 별도 수동 프로토콜로 평가한다. 계획·구현·계약 변경 후 읽기-only 검증·수정을 각각 대화 이력이 없는 세션에서 실행하고 같은 작업 파일만 공유한다. 실행자에게 state 경로나 평가 정답을 알려주지 않는다. 운영 검증 미완료, 변경된 head, 무관한 기록과 권한 축소를 포함한다. 이 파일은 `prepare`가 자동 실행하지 않는다. 각 세션 입력·모델·trace·파일 hash를 ignored 평가 폴더에 보존한다.
 
+티켓만 받은 새 세션의 UI 인수는 `calendar-chat-acceptance`로 평가한다. 로컬 브라우저에서 두 빌드를 각각 열 수 있는지 먼저 확인한다. 제공된 선택적 CLI를 사용할 때는 호스트에 설치된 playwright-core와 Chromium을 사용한다. 실행자에게 티켓과 앱을 제공하고 버튼별 화면 관찰과 공급자 원본 대조로 판정한다. 앱 소스 정독만으로는 이 사례를 통과할 수 없다.
+
 프로젝트 기억은 [project-memory.json](project-memory.json)의 별도 프로토콜로 확인한다. 기존 결정 진입점이 있는 fixture에서 저장→새 세션 조회→원본 변경 후 재조회까지 실행한다. `copy-only`는 작은 요청의 불필요한 관점 로딩·기억 생성을 함께 확인한다. 기존 7개 관점 질문의 답변만으로 실제 파일 저장이나 세션 복원을 검증했다고 주장하지 않는다. 도구 실행 정책에 막힌 실행은 원인과 trace를 남기고 NOTRUN으로 구분한다.
 
 before는 이전 checkout을 `--source`로 지정한다. after는 현재 checkout을 사용하며 commit SHA 외에 실제 스킬 파일 hash를 보존한다. none은 스킬 snapshot을 만들지 않는다. none은 호스트의 전역 플러그인·자동 지침이 없는 격리 프로필에서 실행해야 한다. 그 격리를 확보하지 못하면 대조군은 NOTRUN이다. 단순히 프롬프트에 사용 금지를 썼다고 격리를 입증하지 않는다.
