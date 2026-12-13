@@ -55,3 +55,18 @@ node scripts/evaluate.mjs compare .artifacts/evals/copy-before-1 .artifacts/eval
 동일 사례 hash·호스트·모델·trial을 비교한다. 같은 trial의 check ID별 PASS → FAIL은 regressions에, PASS → NOTRUN 또는 판정 누락은 lostEvidence에 기록한다. 회귀가 있으면 FAIL, 회귀 없이 근거만 사라졌거나 arm이 부족하면 NOTRUN이다. COMPARED는 비교표 완성이지 품질 향상 PASS가 아니다. 소수 관찰로 통계적 개선을 주장하지 않는다. 공유 fixture나 명세를 바꾸면 과제도 다시 고정해야 한다.
 
 설치 전환은 [별도 시나리오](installation/cases.md)를 따른다. 기존 [시각 fixture](../fixtures/visual-quality/README.md)는 재사용하며 복제하지 않는다.
+
+## 라우팅 경계와 반복 피드백
+
+1. 원래 요구와 후속 지적이 갈린 지점을 확인한다. 사용자 이름·경로·업무 내용·대화 원문을 빼고 재현 가능한 가상 요청으로 바꾼다. 원인이 같으면 기존 사례를 재사용한다. 선택 오류는 routing, 선택 후 실행 오류는 behavior, 이어받기 오류는 continuity에 둔다.
+2. 바른 선택과 헷갈리는 인접 요청을 함께 둔다. 예를 들어 등록 명령 조회, 문서대로 실제 실행, 지침 수정은 각각 research, verify, setup이다. 새 진입점마다 서로 다른 요청을 최소 두 개 둔다.
+3. 아래 명령으로 같은 평가판에서 비교할 원본별 입력을 만든다. 새 세션에는 입력 JSON만 주고 응답 배열을 그대로 별도 파일에 저장한다. 모델·설정과 시행 횟수를 맞추고 원본은 채점할 때까지 고정한다.
+
+```sh
+node scripts/routing.mjs prompt . > catalog-input.json
+node scripts/routing.mjs score . answers.json
+```
+
+이 명령은 모델을 호출하지 않는다. 결과의 casesHash가 같은 실행끼리 비교한다. catalogHash는 각 원본의 설명 목록을 식별한다. 없는 이름은 오답이며 응답 개수가 다르면 채점하지 않는다. 전체 목록에서 하나를 강제로 고르는 검사라서 미호출·과잉 호출·여러 단계의 실제 적용은 알 수 없다.
+
+4. 틀린 사례와 그 이웃은 위 prepare 절차로 개별 실행한다. 선택 경로·산출물·추가 질문·허용 범위·실제 읽은 참조를 확인하고 이전판과 달라진 행동을 기록한다. 과제 성공과 불필요한 비용을 함께 비교한다. 수정 후에 발견한 새로운 실패는 다음 평가에 추가하고 이전 결과를 덮어쓰지 않는다.

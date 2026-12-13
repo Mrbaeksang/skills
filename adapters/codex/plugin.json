@@ -1,6 +1,6 @@
 {
   "name": "skills",
-  "version": "0.19.5",
-  "description": "Portable workflows for product development, skill creation, and standalone HTML",
+  "version": "0.20.0",
+  "description": "Use baek to select workflows or directly invoke product development, skill creation, and HTML skills",
   "skills": "./skills/"
 }
