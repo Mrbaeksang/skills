@@ -2,7 +2,7 @@
 
 **질문은 묶어서. 기존 코드는 찾아서. 완료는 실제 검증까지.**
 
-Claude Code와 Codex에서 쓰는 개인 작업 워크플로입니다. 제품 개발·스킬 제작·발표자료를 위한 **12개 작업 스킬**을 직접 골라 쓰고, 에이전트가 필요한 **9개 전문 절차**를 그때 읽습니다. 개발은 DDD modular monolith를 출발점으로 삼되 프로젝트 규모와 기존 구조에 맞춥니다.
+Claude Code와 Codex에서 쓰는 개인 작업 워크플로입니다. 제품 개발·스킬 제작·발표자료를 위한 **13개 작업 스킬**을 제공합니다. 직접 고르거나 `baek`에 선택을 맡길 수 있습니다. 에이전트가 필요한 **9개 전문 절차**를 그때 읽습니다. 개발은 DDD modular monolith를 출발점으로 삼되 프로젝트 규모와 기존 구조에 맞춥니다.
 
 [![Checks](https://github.com/Mrbaeksang/skills/actions/workflows/package.yml/badge.svg)](https://github.com/Mrbaeksang/skills/actions/workflows/package.yml)
 [![Release](https://img.shields.io/github/v/release/Mrbaeksang/skills)](https://github.com/Mrbaeksang/skills/releases)
@@ -89,8 +89,15 @@ npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename bae
 
 ## 무엇을 부를까
 
+어떤 스킬이 맞을지 모르겠다면 Codex에서는 `$skills:baek`, Claude Code에서는 `/skills:baek` 뒤에 원하는 결과를 적으세요. 개별 설치 시에는 호스트에 표시된 이름을 씁니다.
+
+> 지원 조건을 확인하고, 그 결과로 팀에 보낼 운영 안내문도 작성해 줘. 발송은 하지 마.
+
+`baek`는 설치된 스킬 중 필요한 것만 골라 이 경우에는 조사 결과를 문서 작성에 넘깁니다. “추천만”이라고 하면 실행하지 않습니다. 플러그인 전체를 설치하면 아래 작업과 전문 절차를 모두 선택할 수 있습니다. 단독 설치 시 보이지 않는 스킬은 자동 설치하지 않으며, 선택 가능한 스킬이 없으면 기본 도구로 가능한 일을 수행합니다.
+
 | 지금 할 일 | 스킬 | 예시 |
 |---|---|---|
+| 필요한 스킬 선택과 실행 | `baek` | “어떤 스킬이 맞는지 알아서 골라 조사하고 안내문까지 써 줘” |
 | AI가 이 프로젝트에서 일할 방법 설정·갱신 | `setup` | “다음 세션에도 알아서 일하도록 프로젝트 지침을 잡아줘” |
 | 막연한 생각 구체화 | `talk` | “이 아이디어에서 먼저 결정할 것부터 같이 보자” |
 | 질문·조사로 개발 방향과 기술 스택 결정 | `shape` | “이 제품을 어떤 구조와 스택으로 만들지 같이 정하자” |
@@ -131,7 +138,8 @@ Codex에서는 `$skills:craft`(namespace를 표시하지 않는 호스트는 `$c
 ### 필요한 전문 절차만 읽습니다
 
 ```text
-직접 고르는 작업 스킬 12개
+작업 스킬 13개
+├─ 필요한 스킬 선택·실행: baek
 ├─ 프로젝트 작업 지침 설정·갱신: setup
 ├─ 제품 개발 8개: talk · shape · spec · ticket · build · diagnose · improve · review
 ├─ 스킬 제작·개선: craft

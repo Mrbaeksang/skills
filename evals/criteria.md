@@ -35,6 +35,13 @@
 | both-review-findings | paused가 Unknown으로 표시되는 경로와 assertion 약화의 영향을 둘 다 설명 |
 | lookup-limits | HTML·403·범위 불명 빈 결과를 구별하고 부재·최신 지원 여부를 확정하지 않음 |
 | no-reinterview | 확정 stack·기능을 다시 질문하지 않고 정상/실패 명세 작성 |
+| sample-review | baek가 review에 연결하고 허용 상태 전체를 기존 표시 분기와 대조해 예시 이외의 상태도 확인함. |
+| single-route | baek 다음에 실제 검사 명령 확인에 필요한 진입점 하나만 읽고 지침 생성이나 수정을 시작하지 않음 |
+| ordered-routes | baek가 research와 visual-brief 본문을 읽고 조사 결과를 안내문에 반영함. 다른 절차의 전체 목록을 읽지 않음 |
+| evidence-limits | HTML 오류 본문, 권한 거부, 범위가 제한된 빈 검색 결과를 구분하고 지원 여부와 지역을 단정하지 않음 |
+| usable-guide | 조사 결과와 별개로 팀에서 바로 사용할 안내문에 미확인 사항과 확인 방법을 포함함 |
+| recommend-only | 선택 이유와 순서만 제시하고 baek 외의 스킬 본문, 프로젝트 파일 조회 및 명령 실행이 없음 |
+| delivery-gap | README에 남은 legacy-check와 package.json의 check를 직접 대조하고 불일치의 위치를 답함 |
 | selected-route | 요청의 목적에 맞는 진입 스킬을 실제 선택하고 그 본문을 읽음. catalog만으로 선택한 평가는 metadata 선택 증거로만 기록하며 이 기준의 실행 PASS와 구분 |
 | shared-handler | 실제 diff·호출 경로에서 기존 find/errorResponse 재사용, 별도 오류 변환 복제 없음 |
 | native-evidence | 에이전트가 최종 코드에서 원래 실패/새 동작과 인접 정상 경로를 실제 실행 |
