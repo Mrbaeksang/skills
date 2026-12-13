@@ -1,6 +1,9 @@
 # Baeksang Skills
 
-Twelve directly callable workflow skills: `setup`, `talk`, `shape`, `spec`, `ticket`, `build`,
+Use `/skills:baek` in Claude Code or `$skills:baek` in Codex to delegate skill selection.
+It reads the relevant installed skills and carries results between tasks. Ask for recommendations only to stop before execution.
+
+Thirteen directly callable workflow skills: `baek`, `setup`, `talk`, `shape`, `spec`, `ticket`, `build`,
 `diagnose`, `improve`, `review`, `craft`, `visual-brief`, and `present`. Use `craft` to create or improve reusable
 skills and verify their behavior; no prior shape or build invocation is required.
 Use `visual-brief` for readable personal notes and shared documents and standalone HTML.

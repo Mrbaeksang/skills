@@ -201,3 +201,22 @@ test('upstream-fixed runs have comparable inputs despite caller Git dates and se
   });
   assert.equal(compare(dirs).status, 'NOTRUN');
 });
+
+test('catalog screen hides expected routes and scores missing or wrong choices', async () => {
+  const { prompt, score } = await import('../scripts/routing.mjs');
+  const { requests, catalog } = prompt();
+  const routes = cases().filter(c => c.kind === 'routing');
+  const expected = new Map(routes.map(c => [c.request, c.skill]));
+  assert.equal(expected.size, routes.length);
+  assert.equal(requests.length, routes.length);
+  for (const { name } of catalog) {
+    assert.ok(routes.filter(c => c.skill === name).length >= 2, name);
+  }
+  assert.equal(new Set(requests).size, requests.length);
+  const answers = requests.map(q => expected.get(q));
+  assert.equal(score(answers).matched, requests.length);
+  assert.throws(() => score(answers.slice(1)), /Expected/);
+  assert.throws(() => score(answers.map(() => null)), /Expected/);
+  answers[0] = 'unknown';
+  assert.equal(score(answers).misses.length, 1);
+});
