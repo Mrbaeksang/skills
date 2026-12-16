@@ -1,8 +1,8 @@
 {
   "name": "skills",
-  "version": "0.20.1",
+  "version": "0.21.0",
   "license": "MIT",
-  "description": "Use baek to select workflows or directly invoke product development, skill creation, and HTML skills",
+  "description": "Use baek to select workflows or directly invoke product development, skill creation, HTML skills, and an owner-only premium-web launcher",
   "author": {
     "name": "Baeksang Skills contributors"
   },

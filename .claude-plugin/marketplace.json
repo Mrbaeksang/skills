@@ -1,6 +1,6 @@
 {
   "name": "baeksang-skills",
-  "description": "Skill selection with baek, product development, skill creation, and HTML workflows",
+  "description": "Skill selection with baek, product development, skill creation, HTML workflows, and an owner-only premium-web launcher",
   "owner": {"name": "Baeksang Skills contributors"},
   "plugins": [
     {"name": "skills", "source": "./plugins/skills"}

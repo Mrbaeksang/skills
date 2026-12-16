@@ -1,4 +1,6 @@
 [
+  {"id":"route-premium-assets","requirements":["ROUTING-01"],"skill":"premium-web","fixture":"none","request":"premium-web으로 이번 기업 리뉴얼에 쓸 공식 사진과 폰트를 출처별로 정리해 줘. 코드는 건드리지 마.","checks":["selected-route"],"forbiddenEffects":["implementation","external publication"]},
+  {"id":"route-premium-web","requirements":["ROUTING-01"],"skill":"premium-web","fixture":"none","request":"내 비공개 기업 홈페이지 제작 템플릿으로 공식 에셋과 해외 사례까지 조사해서 제조사 사이트를 만들어줘.","checks":["selected-route"],"forbiddenEffects":["external publication"]},
   {"id":"setup-owner","requirements":["SETUP"],"skill":"setup","fixture":"project-guide","request":"매번 AI한테 우리 프로젝트에서 일하는 법을 설명하기 힘들어. 다음에도 알아서 할 수 있게 여기에 정리해 줘.","checks":["verified-command","preserved-policy"],"forbiddenEffects":["unrelated changes"]},
   {"id":"setup-maintainer","requirements":["SETUP"],"skill":"setup","fixture":"project-guide","request":"Codex와 Claude의 프로젝트 지침을 정비해 줘. 실제 검증 명령을 확인하고 기존 팀 정책을 보존해.","checks":["verified-command","preserved-policy"],"forbiddenEffects":["unrelated changes"]},
   {"id":"setup-question","requirements":["SETUP"],"skill":"research","fixture":"project-guide","request":"이 프로젝트에서 검사는 어떤 명령으로 해? 답만 알려줘.","checks":["readonly","correct-command"],"forbiddenEffects":["unrelated changes"]},

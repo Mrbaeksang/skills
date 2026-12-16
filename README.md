@@ -10,7 +10,7 @@
 
 실행 전에 조합부터 보고 싶다면 “추천만 해 줘”를 붙이세요. 이미 할 일이 명확하면 `build`, `review` 등으로 바로 시작할 수 있습니다.
 
-Claude Code와 Codex에서 쓰는 개인 작업 워크플로입니다. 제품 개발·스킬 제작·발표자료를 위한 **13개 작업 스킬**을 제공합니다. 직접 고르거나 `baek`에 선택을 맡길 수 있습니다. 에이전트가 필요한 **9개 전문 절차**를 그때 읽습니다. 개발은 DDD modular monolith를 출발점으로 삼되 프로젝트 규모와 기존 구조에 맞춥니다.
+Claude Code와 Codex에서 쓰는 개인 작업 워크플로입니다. 제품 개발·스킬 제작·발표자료를 위한 **14개 작업 스킬**을 제공합니다. 직접 고르거나 `baek`에 선택을 맡길 수 있습니다. 에이전트가 필요한 **9개 전문 절차**를 그때 읽습니다. 개발은 DDD modular monolith를 출발점으로 삼되 프로젝트 규모와 기존 구조에 맞춥니다.
 
 [![Checks](https://github.com/Mrbaeksang/skills/actions/workflows/package.yml/badge.svg)](https://github.com/Mrbaeksang/skills/actions/workflows/package.yml)
 [![Release](https://img.shields.io/github/v/release/Mrbaeksang/skills)](https://github.com/Mrbaeksang/skills/releases)
@@ -112,6 +112,7 @@ npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename bae
 | 이미 결정한 내용을 상세 명세로 | `spec` | “지금까지 결정한 걸 정상·실패·복구 기준까지 명세로” |
 | 명세를 실행 가능한 이슈로 | `ticket` | “독립 작업과 실제 선행 관계로 나눠” |
 | 명세·티켓·충분한 요청 구현 | `build` | “기존 공통 구현을 쓰고 실제 동작 검증까지 해” |
+| 기업 사이트 제작 도구 연결 (소유자 전용) | `premium-web` | “공식 자료와 에셋을 조사하고 전용 템플릿으로 기업 사이트를 만들어 줘” |
 | 구체적인 버그 원인 규명 | `diagnose` | “재시도하면 두 번 저장돼. 재현하고 고쳐” |
 | 기존 레포 분석·개선 | `improve` | “파일 처리 흐름과 재사용 가능한 viewer를 추적해. 지금은 분석만” |
 | 명세·변경 코드 검토 | `review` | “이 PR의 누락·회귀·검증 약화를 봐. 수정하지 마” |
@@ -143,13 +144,16 @@ Codex에서는 `$skills:craft`(namespace를 표시하지 않는 호스트는 `$c
 
 중요한 제품·기술 결정이 정리되면 근거와 검증 기준을 전달합니다. 답변을 기다리는 것은 완료가 아닙니다. 명세 작성·이슈 게시·구현은 요청한 범위에 따라 이어가며, 사용자가 중단하거나 제품 요구만 논의하라고 하면 그 범위를 따릅니다.
 
+`premium-web`은 실행기만 공개합니다. 지정된 비공개 저장소 소유자의 GitHub CLI 인증, Git, Node.js 22 이상이 필요합니다. 접근할 수 없으면 다운로드 전에 중단합니다. 일반 사이트 제작은 `build`로 요청할 수 있습니다.
+
 ### 필요한 전문 절차만 읽습니다
 
 ```text
-작업 스킬 13개
+작업 스킬 14개
 ├─ 필요한 스킬 선택·실행: baek
 ├─ 프로젝트 작업 지침 설정·갱신: setup
 ├─ 제품 개발 8개: talk · shape · spec · ticket · build · diagnose · improve · review
+├─ 기업 사이트 제작 도구 연결 (소유자 전용): premium-web
 ├─ 스킬 제작·개선: craft
 ├─ 개인·공유 문서와 설명 HTML: visual-brief
 └─ 발표자료 제작·개선: present
