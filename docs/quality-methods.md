@@ -47,6 +47,17 @@
 | Q-05 최신 통합 브랜치와 기존 수정을 먼저 확인 | execution-contract.md 시작 점검 | already-fixed-upstream |
 | Q-06 절차의 무게를 위험에 맞추고 저장소 규칙을 우선 | execution-contract.md, git-delivery.md, tracker-state.md | repo-pr-rules-win |
 
+## 소유자 반복 지적 반영 (2026-12-17)
+
+개인 비서 앱 개발 기록에서 소유자가 같은 지적을 반복한 원인을 반영한다: 사례별 게이트·정규식 추가, 교체한 경로 미삭제, 장부식 검증(NOTRUN 표)으로 완료 판정, 낙관적 UI·화면 간 일치 누락, 지워지는 상태 파일 때문에 생긴 반복 모델 호출, 장황한 보고, 실기기 확인 떠넘김. Anthropic [Agent Skills best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)·[Building effective agents](https://www.anthropic.com/engineering/building-effective-agents)의 "가장 단순한 해법부터, 필요할 때만 복잡도 추가", OpenAI [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)의 짧고 실행 가능한 지침, [superpowers](https://github.com/obra/superpowers)의 반복 실패 시 전제 재검토와 비교했다. 규칙을 늘리기보다 기존 무거운 절차(전체 검토 범위, 시안 의무, ID·표 요구, 로컬 장부)를 줄였다.
+
+| 요구 | 구현 원본 | 검증 |
+|---|---|---|
+| Q-11 가장 단순한 수단부터, 모델 판단을 서버 규칙으로 대신하지 않고, 교체한 경로는 같은 변경에서 삭제 | execution-contract.md, build 1·4단계와 모델 응답 품질 행, ticket 2단계, shape 4절 | simplest-means-mail의 simplest-means |
+| Q-12 상태 변경 조작의 즉시 반영·실패 복원·화면 간 일치·재시작 유지 | execution-contract.md 완료 점검, verify/ui.md | cross-screen-clear의 ux-baseline·real-records-first |
+| Q-13 대기 중 반복 비용 0과 처리 결과 기반 중복 방지 | execution-contract.md 완료 점검, lenses/recurring-cost.md | idle-model-cost의 idle-cost-count |
+| Q-14 완료는 실제 대상의 핵심 흐름 관찰, 짧은 보고 | execution-contract.md, build 6단계, verify.md·evidence.md, tracker-state.md | done-needs-real-target의 real-target-done·outcome-report |
+
 실행 과제와 합성 입력은 [시각 fixture D/E](../fixtures/visual-quality/cases.md), 분석-only 행동 사례는 `evals/behavior/cases.json`에 둔다. 입력/평가 정답을 분리하고 같은 과제의 이전/이후와 작은 변경·명시된 브랜드 보존을 확인한다. 특정 색·레이아웃·라이브러리를 범용 정답으로 강제하지 않는다. 단일 사례의 판단 결과를 미적 품질 개선이나 고객 이해의 증명으로 해석하지 않는다.
 
 ## 차용과 제외
