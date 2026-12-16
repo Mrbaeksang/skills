@@ -19,3 +19,23 @@ test('premium-web stops before reading content for collaborators and lookalikes'
     assert.deepEqual(reads, ['user', 'repositories/1498575025']);
   }
 });
+
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+test('linked installation reaches the CLI and fails closed without gh', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'linked-install-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const source = fileURLToPath(new URL('../skills/premium-web/', import.meta.url));
+  const link = join(folder, 'premium-web');
+  symlinkSync(source, link, process.platform === 'win32' ? 'junction' : 'dir');
+  const result = spawnSync(process.execPath, [join(link, 'scripts', 'open.mjs')], {
+    cwd: folder, env: { PATH: folder }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /GitHub CLI/);
+  assert.equal(result.stdout, '');
+});
