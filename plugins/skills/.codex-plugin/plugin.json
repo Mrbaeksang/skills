@@ -1,6 +1,6 @@
 {
   "name": "skills",
-  "version": "0.21.0",
-  "description": "Use baek to select workflows or directly invoke product development, skill creation, HTML skills, and an owner-only premium-web launcher",
+  "version": "0.21.1",
+  "description": "Use baek to choose skills for development, reviews, skill creation and presentations. Includes the owner-only premium-web launcher for company sites.",
   "skills": "./skills/"
 }

@@ -144,7 +144,17 @@ Codex에서는 `$skills:craft`(namespace를 표시하지 않는 호스트는 `$c
 
 중요한 제품·기술 결정이 정리되면 근거와 검증 기준을 전달합니다. 답변을 기다리는 것은 완료가 아닙니다. 명세 작성·이슈 게시·구현은 요청한 범위에 따라 이어가며, 사용자가 중단하거나 제품 요구만 논의하라고 하면 그 범위를 따릅니다.
 
-`premium-web`은 실행기만 공개합니다. 지정된 비공개 저장소 소유자의 GitHub CLI 인증, Git, Node.js 22 이상이 필요합니다. 접근할 수 없으면 다운로드 전에 중단합니다. 일반 사이트 제작은 `build`로 요청할 수 있습니다.
+### 기업 사이트를 만들고 싶다면
+
+일반 웹사이트 제작에는 `build`를 사용하세요. 전용 템플릿 소유자는 `premium-web`으로 기업 공식 자료와 국내외 사례를 조사하고, 사용 조건을 확인한 에셋을 수집할 수 있습니다.
+
+| Codex | Claude Code |
+|---|---|
+| `$skills:premium-web` | `/skills:premium-web` |
+
+> 기업 홈페이지를 새로 만들고 싶어. 공식 사이트와 브랜드 가이드를 확인하고 로고, 사진, 폰트를 정리해 줘. 이번에는 조사까지만 해 줘.
+
+제작까지 맡길 때는 기업명과 공식 URL, 원하는 결과를 함께 알려 주세요. `premium-web`은 실행기만 공개합니다. Node.js 22 이상, Git, GitHub CLI가 필요합니다. 지정된 비공개 저장소의 소유자 권한을 확인한 뒤에만 제작 도구를 내려받습니다.
 
 ### 필요한 전문 절차만 읽습니다
 
@@ -233,9 +243,16 @@ claude plugin update skills@baeksang-skills --scope user
 
 **Codex**
 
+`codex plugin marketplace list`에서 등록한 출처를 확인하세요.
+
+- GitHub에서 등록했다면 `codex plugin marketplace upgrade baeksang-skills`로 마켓을 갱신합니다.
+- 로컬 폴더를 등록했다면 해당 폴더의 소스와 배포본을 먼저 갱신합니다. 이 경우 `marketplace upgrade`는 건너뜁니다.
+
+두 방식 모두 아래 명령으로 설치본을 갱신하고 버전과 활성화 상태를 확인합니다.
+
 ```sh
-codex plugin marketplace upgrade baeksang-skills
 codex plugin add skills@baeksang-skills
+codex plugin list --marketplace baeksang-skills --json
 ```
 
 **npx 설치**

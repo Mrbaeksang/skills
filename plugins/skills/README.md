@@ -4,7 +4,9 @@ Use `/skills:baek` in Claude Code or `$skills:baek` in Codex to delegate skill s
 It reads the relevant installed skills and carries results between tasks. Ask for recommendations only to stop before execution.
 
 Fourteen directly callable workflow skills: `baek`, `setup`, `talk`, `shape`, `spec`, `ticket`, `build`,
-`diagnose`, `improve`, `review`, `craft`, `visual-brief`, `present`, and `premium-web`. The last requires authenticated access as the private template owner. Use `craft` to create or improve reusable
+`diagnose`, `improve`, `review`, `craft`, `visual-brief`, `present`, and `premium-web`.
+
+Use `craft` to create or improve reusable
 skills and verify their behavior; no prior shape or build invocation is required.
 Use `visual-brief` for readable personal notes and shared documents and standalone HTML.
 Use `present` for source-grounded, self-contained HTML presentations with visual,
@@ -20,9 +22,23 @@ select the installed skill by its source and invoke `$talk`, `$build`, and the
 equivalent names. Specialist references share the same canonical procedures as direct
 calls. Loading a reference is not spawning a subagent or proof of a native skill call.
 
+## Corporate websites
+
+Use `build` for general web development. The private template owner can use
+`$skills:premium-web` in Codex or `/skills:premium-web` in Claude Code.
+
+> Review the company's official site and brand guide. Collect reusable images and fonts, list their sources and usage terms, and stop before implementation.
+
+Only the launcher for `premium-web` is public. It uses Node.js 22+, Git and GitHub CLI
+to verify repository ownership before downloading the private tools.
+
+## Installation and updates
+
 The repository's [installation guide](https://github.com/Mrbaeksang/skills#%EC%84%A4%EC%B9%98)
 covers native marketplace setup and installing individual skills with `npx`.
-No package build is required.
+For updates, follow the [update guide](https://github.com/Mrbaeksang/skills#업데이트).
+For a local Codex marketplace, refresh its source folder and run
+`codex plugin add skills@baeksang-skills`. The marketplace upgrade command applies to Git sources.
 Report in chat by default. Do not generate unsolicited analysis Markdown or HTML
 reports. Load the included agent-records procedure only for persistence, handoff,
 or important decisions; reuse existing issues before adding local scratch records.
@@ -34,7 +50,7 @@ The host supplies file reading and task-specific shell, tracker and browser tool
 Missing tools and policy denials must be reported; this plugin does not install
 credentials, services or browser integrations and does not bypass host policy.
 
-Source, installation routes and release receipt: https://github.com/Mrbaeksang/skills
+[Source](https://github.com/Mrbaeksang/skills) · [Latest release](https://github.com/Mrbaeksang/skills/releases/latest)
 
 Original content is licensed under the included MIT license. Documentation research
 does not transfer third-party licensing rights to this project.
