@@ -1,8 +1,8 @@
 # Project instructions
 
-Start with the failing task. For entry selection or missed references, inspect the entry under `skills/` and the matching case in `evals/routing/`. For handoff failures, start at `common/agent-records.md` and `evals/continuity.json`. For packaging or releases, use `docs/development.md`.
+For routing or instruction failures, start with the failing task. For entry selection or missed references, inspect the entry under `skills/` and the matching case in `evals/routing/`. For handoff failures, start at `common/agent-records.md` and `evals/continuity.json`. For packaging or releases, use `docs/development.md`.
 
-For changes and PR preparation, follow CONTRIBUTING.md. Keep behavior evidence and applicable/non-applicable cases proportional to the change; do not treat packaging checks as agent behavior verification.
+For changes and PR preparation, follow [CONTRIBUTING.md](CONTRIBUTING.md). See [docs/development.md](docs/development.md) for verification and release steps. Keep behavior evidence and applicable/non-applicable cases proportional to the change; do not treat packaging checks as agent behavior verification.
 
 This repository publishes portable Markdown skills. Canonical instructions live in `skills/<name>/SKILL.md`; `common/` is the single source for shared contracts. `npm run sync` updates generated references in each skill and the native plugin bundle. Commit those copies so direct installers receive self-contained skills; edit their common source rather than generated copies.
 
@@ -10,7 +10,7 @@ This is an independent plugin. Explain its purpose through its own user needs, b
 
 Specialist procedures live in `common/workflows/`; direct-call SKILL.md entries and parent workflows link to the same procedure. Keep triggers explicit and follow-up scope bounded. Sync recursively includes only reachable shared references, rejects cycles/missing canonical leaves, and removes unused mirrors only when their bytes still match the canonical file. `references/workflows/` is reserved for generated content. Do not add cross-skill `../other-skill` links or nested SKILL.md copies: a single selected skill must install independently without duplicate discovery.
 
-Maintainer scripts use Node.js 22+ and built-in modules; no dependency installation is required. For ordinary users, follow the [installation guide](README.md#설치) for native marketplaces or individual skills, including how to preserve existing skills with the same name.
+Maintainer scripts use Node.js 22.20+ and built-in modules; no dependency installation is required. For ordinary users, follow the [installation guide](README.md#설치) for native marketplaces or individual skills, including how to preserve existing skills with the same name.
 
 When shipped skills, shared contracts, adapters, or marketplace content changes, increment both adapter manifest versions together, update CHANGELOG.md, and sync the bundle. Run `npm run check:release -- <base-commit>` before publishing. Follow docs/development.md for releases; a new Git commit alone does not update a versioned native plugin.
 
