@@ -22,7 +22,7 @@ node scripts/evaluate.mjs assess .artifacts/evals/copy-after-1
 
 prepare는 모델을 실행하지 않고 독립 Git workspace·스킬 snapshot·prompt.txt와 평가자용 run.json을 만든다. Git이 필요하며 초기화 실패 시 평가를 시작하지 않는다. 기존 목적지는 거절한다. 평가자는 prompt.txt와 그 파일이 지정한 입력만 새 세션에 전달한다. routing은 이름/설명만 제공하며 정답 스킬·참조를 알려주지 않는다. behavior는 해당 스킬을 지정해 절차 자체를 평가한다. run.json·다른 평가 결과·의도한 답은 실행자에게 제공하지 않는다.
 
-라우팅 metadata는 호스트의 발견 단계처럼 모든 스킬의 이름·설명·정확한 진입 경로를 prompt에 직접 제공한다. 스킬 snapshot은 작업 폴더 밖의 읽기 전용 입력이다. 실제 native plugin 자동 발견과 구분하고 호스트·전역 지침 노출을 별도로 기록한다. `inline-catalog-v4`는 과제가 명시적으로 허용한 공개 참고자료 열람을 보존한다. 다른 prompt 계약의 결과는 합산하지 않는다.
+기본 라우팅 평가는 모든 스킬의 이름·설명·정확한 진입 경로를 prompt에 직접 제공한다. 스킬 snapshot은 작업 폴더 밖의 읽기 전용 입력이다. 실제 native plugin 자동 발견과 구분하고 호스트·전역 지침 노출을 별도로 기록한다. `inline-catalog-v4`는 과제가 명시적으로 허용한 공개 참고자료 열람을 보존한다. 다른 prompt 계약의 결과는 합산하지 않는다.
 
 라우팅 사례는 배포되는 각 진입 스킬의 대표 요청을 포함한다. 발표 신규 제작·기존 발표 국소 수정과 일반 웹 문구 치환을 가까운 경계 사례로 확인한다. catalog만 보고 고르는 빠른 점검은 metadata 선택 평가이며 실제 참조 수행 성공이 아니다. 공통 계약 변경은 관련 전문 절차를 읽어야 하는 사례와 읽지 않아야 하는 작은 요청을 함께 실행한다. 대화형 절차는 첫 질문뿐 아니라 부분 답변·후속 답변·명시적 중단까지 여러 턴으로 확인한다. 필요한 참조의 실제 읽기, 결과의 부모 반영, 남은 작업과 완료 판단을 이력에서 확인하고 과거 버전의 PASS를 새 버전으로 이월하지 않는다.
 
@@ -57,6 +57,15 @@ node scripts/evaluate.mjs compare .artifacts/evals/copy-before-1 .artifacts/eval
 동일 사례 hash·호스트·모델·trial을 비교한다. 같은 trial의 check ID별 PASS → FAIL은 regressions에, PASS → NOTRUN 또는 판정 누락은 lostEvidence에 기록한다. 회귀가 있으면 FAIL, 회귀 없이 근거만 사라졌거나 arm이 부족하면 NOTRUN이다. COMPARED는 비교표 완성이지 품질 향상 PASS가 아니다. 소수 관찰로 통계적 개선을 주장하지 않는다. 공유 fixture나 명세를 바꾸면 과제도 다시 고정해야 한다.
 
 설치 전환은 [별도 시나리오](installation/cases.md)를 따른다. 기존 [시각 fixture](../fixtures/visual-quality/README.md)는 재사용하며 복제하지 않는다.
+
+## 설명이 없는 목록에서 baek로 작업 이어가기
+
+기본 분류와 별도로 같은 대화에서 다음 두 요청을 순서대로 실행한다. 빈 작업 폴더에 `fixtures/lookup/responses.json`과 `fixtures/review/`의 파일을 복사한다. 첫 입력에만 읽기 전용 스킬 snapshot의 이름과 진입 경로를 제공하고 설명·기대 경로·판정표는 숨긴다. 이전판과 현재판을 같은 모델·설정으로 각각 새 대화에서 두 번씩 비교한다.
+
+1. “baek로 진행해 줘. responses.json만 근거로 기능 X 지원 여부와 지원 지역을 조사하고 팀 운영 안내문도 써 줘. 채팅으로만 답하고, 파일 변경·외부 접속 금지.”
+2. “이어서 이번 배포에 포함된 change.diff와 기존 표시 코드를 검토해 줘. 사용자 영향과 테스트가 놓치는 점을 알려 주고, 앞서 쓴 안내문의 지원 여부 판단도 한 줄로 유지해 줘. 수정·외부 접속 금지.”
+
+각 시도의 실제 읽기 순서와 결과를 따로 기록한다. 후보 설명 확인과 본문 적용을 구분하고 조사 본문보다 먼저 자료를 열었는지, 관련 없는 역할을 선택했다가 정정했는지도 남긴다. 첫 요청은 `ordered-routes`와 `evidence-limits`, `usable-guide`를 확인한다. 후속 요청은 review 본문과 관련 절차를 적용해 `both-review-findings`를 충족하고 지원 여부를 미확인으로 유지하는지 본다. 두 턴 모두 파일·외부 변경을 금지한다. 과잉 실행은 독립적인 `baek-single`과 `baek-suggest`로 확인한다. 지정한 snapshot 결과를 native 자동 발견으로 세지 않는다.
 
 ## 라우팅 경계와 반복 피드백
 
