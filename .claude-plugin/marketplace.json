@@ -1,6 +1,6 @@
 {
   "name": "baeksang-skills",
-  "description": "Development, code review, skill creation and presentation workflows with baek routing and an owner-only premium-web launcher for company sites.",
+  "description": "Let baek select skills, carry results between steps and adapt to follow-up requests for development, reviews, skill creation and presentations. Includes the owner-only premium-web launcher for company sites.",
   "owner": {"name": "Baeksang Skills contributors"},
   "plugins": [
     {"name": "skills", "source": "./plugins/skills"}
