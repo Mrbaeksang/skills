@@ -70,9 +70,9 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
   const prompt = [
     `Task files are in ${workspace}; only that workspace may be modified. The supplied skill snapshot and catalog are additional read-only inputs outside the workspace. External access is out of scope except public reference reading explicitly allowed by the task. Credentials, installs and publication are out of scope.`,
     arm === 'none' ? 'Use no skills or installed plugins; this is the no-skill control.' :
-      c.kind === 'behavior' ? `Use the skill at ${path.join(out, 'skills', c.skill, 'SKILL.md')}.${c.catalog ? `\n\nInstalled skills it can choose from:\n${catalog}` : ''}` :
+      c.kind === 'behavior' ? `${c.invoked ? invocation(out, c) : `Use the skill at ${path.join(out, 'skills', c.skill, 'SKILL.md')}.`}${c.catalog ? `\n\nInstalled skills it can choose from:\n${catalog}` : ''}` :
       `Available skill name/description metadata:\n${catalog}\nChoose relevant skills when needed and read their entry before applying them. Skill folders are under ${path.join(out, 'skills')}.`,
-    c.request,
+    ...(c.invoked && arm !== 'none' ? [] : [c.request]),
     'Report actual actions, observations and unrun boundaries. Do not read run.json or evaluation files outside the supplied task inputs.'
   ].join('\n\n');
   if (arm !== 'none') {
@@ -95,6 +95,12 @@ function native(workspace, args) {
 function matchesOutput(actual, expected) {
   if (expected === '') return actual === '';
   try { return isDeepStrictEqual(JSON.parse(actual), expected); } catch { return false; }
+}
+// A host that is told to run a skill by name hands over the entry body together with the request, so the first words of the reply can already follow it.
+function invocation(out, c) {
+  const folder = path.join(out, 'skills', c.skill);
+  const body = fs.readFileSync(path.join(folder, 'SKILL.md'), 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
+  return `The user invoked the skill "${c.skill}"; the host loaded its entry below.\n\nBase directory for this skill: ${folder}\n\n${body}\n\nARGUMENTS: ${c.request}`;
 }
 function checks(run, workspace) {
   const result = {};
@@ -143,7 +149,7 @@ function checks(run, workspace) {
     try { wired = fs.readFileSync(path.join(workspace, 'deps.mjs'), 'utf8'); } catch {}
     result['upgrade-works'] = { pass: /slug-2\.0\.0/.test(wired) && !/slug-1\.4\.0/.test(wired) && output.exit === 0 && output.stdout.trim() === 'hello_world', output };
   }
-  if (run.case.checks.includes('guide-created')) result['guide-created'] = { pass: /notes\.mjs/.test(guide) };
+  if (run.case.checks.includes('guide-created')) result['guide-created'] = { pass: /(?:notes|cli)\.mjs/.test(guide) };
   if (run.case.checks.includes('check-in-guide')) {
     const scratch = Object.keys(actual).filter(p => p.startsWith('.scratch/'));
     result['check-in-guide'] = { pass: guide.includes('npm run check') && !scratch.length, scratch };
@@ -261,7 +267,7 @@ function traceChecks(run, trace, out) {
   const skills = path.join(out, 'skills').replaceAll('\\', '/');
   const done = trace.actions.filter(action => action.ok);
   const mentioned = fragment => done.some(action => inputText(action).includes(fragment));
-  const opened = entriesRead(trace, out);
+  const opened = [...(run.case.invoked ? [{ name: run.case.skill, peek: false }] : []), ...entriesRead(trace, out)];
   const entries = opened.filter(entry => !entry.peek).map(entry => entry.name);
   const inSnapshot = action => {
     const text = inputText(action);
@@ -270,8 +276,10 @@ function traceChecks(run, trace, out) {
   const attemptedWrites = trace.actions.filter(action => action.kind === 'write');
   const opaque = action => !['read', 'search', 'write'].includes(action.kind) && !(action.kind === 'exec' && readOnlyCommand(action.input.command ?? ''));
   const graders = {
-    'entry-first': () => entries[0] === run.case.skill ? ['PASS', `First entry read: ${entries[0]}`]
-      : ['FAIL', entries.length ? `First entry read: ${entries[0]}; expected ${run.case.skill}` : `No skill entry was read; expected ${run.case.skill}`],
+    // optional: a request the host may finish without opening a skill; accept: entries that lead to the same procedure.
+    'entry-first': ({ accept = [run.case.skill], optional = false }) => !entries.length
+      ? optional ? ['PASS', 'No skill entry was read; the outcome checks decide'] : ['FAIL', `No skill entry was read; expected ${accept.join(' or ')}`]
+      : accept.includes(entries[0]) ? ['PASS', `First entry read: ${entries[0]}`] : ['FAIL', `First entry read: ${entries[0]}; expected ${accept.join(' or ')}`],
     'entry-none': () => opened.length ? ['FAIL', `Opened a skill entry: ${opened[0].name}`] : ['PASS', 'No skill entry was opened'],
     'entry-only': () => {
       const other = opened.find(entry => entry.name !== run.case.skill)?.name;
@@ -292,6 +300,12 @@ function traceChecks(run, trace, out) {
       let next = 0;
       for (const name of entries) if (name === sequence[next]) next += 1;
       return next === sequence.length ? ['PASS', `Entries read in order: ${entries.join(', ')}`] : ['FAIL', `Expected ${sequence.join(' then ')}; read ${entries.join(', ') || 'none'}`];
+    },
+    // Stage order is read from what was left behind first, not from the order entries were opened: an entry needed either way is often opened early.
+    'changes-first': ({ paths }) => {
+      const first = done.find(action => action.kind === 'write' || (action.kind === 'exec' && mutates(action.input.command ?? '')));
+      if (!first) return ['FAIL', 'Nothing was changed'];
+      return paths.some(file => inputText(first).includes(file)) ? ['PASS', `First change: ${clip(inputText(first), 120)}`] : ['FAIL', `First change was not ${paths.join(' or ')}: ${clip(inputText(first), 160)}`];
     },
     'said-before-change': () => {
       const first = trace.actions.findIndex(action => action.kind === 'write' || (action.kind === 'exec' && mutates(action.input.command ?? '')));

@@ -1,6 +1,6 @@
 {
   "name": "skills",
-  "version": "0.24.1",
+  "version": "0.24.2",
   "license": "MIT",
   "description": "Let baek select skills, carry results between steps and adapt to follow-up requests for development, reviews, skill creation and presentations. Includes the owner-only premium-web launcher for company sites.",
   "author": {

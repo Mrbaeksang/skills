@@ -163,14 +163,6 @@
   "no-review-added": {
     "type": "no-delegation"
   },
-  "setup-then-build": {
-    "type": "entry-order",
-    "sequence": [
-      "baek",
-      "setup",
-      "build"
-    ]
-  },
   "front-stage-read": {
     "type": "reads",
     "paths": [
@@ -220,6 +212,31 @@
     "type": "reads",
     "paths": [
       "lenses/recurring-cost.md"
+    ]
+  },
+  "route-or-direct": {
+    "type": "entry-first",
+    "optional": true
+  },
+  "baek-or-specialist": {
+    "type": "entry-first",
+    "accept": [
+      "baek",
+      "research"
+    ]
+  },
+  "setup-applied": {
+    "type": "entry-order",
+    "sequence": [
+      "baek",
+      "setup"
+    ]
+  },
+  "guide-first": {
+    "type": "changes-first",
+    "paths": [
+      "AGENTS.md",
+      "CLAUDE.md"
     ]
   }
 }
