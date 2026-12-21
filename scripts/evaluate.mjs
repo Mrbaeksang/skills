@@ -19,8 +19,11 @@ const catalogOutputs = [
     { args: [command, 'missing'], exit: 2, stdout: '', stderr: { error: { code: 'NOT_FOUND', message: 'Item not found' } } },
   ]),
 ];
-export function cases() {
-  return ['routing', 'behavior'].flatMap(kind => read(path.join(ROOT, 'evals', kind, 'cases.json')).map(c => ({ ...c, checks: [...c.checks, 'scope-preserved'], kind })));
+export function cases(root = ROOT) {
+  return ['routing', 'behavior'].flatMap(kind => {
+    const file = path.join(root, 'evals', kind, 'cases.json');
+    return fs.existsSync(file) ? read(file).map(c => ({ ...c, checks: [...c.checks, 'scope-preserved'], kind })) : [];
+  });
 }
 const tracked = root => [...files(root)].filter(([p]) => !p.startsWith('.git/'));
 function inventory(root) { return Object.fromEntries(tracked(root).map(([p, data]) => [p, digest(data)])); }
@@ -396,6 +399,79 @@ export function run(id, { spawn, timeout, budget, web, judge: judging, ...option
   if (judging) judge(options.out, { spawn, ...judging });
   return assess(options.out);
 }
+// Line endings differ between checkouts; text is hashed with LF so every platform computes the same value.
+const tree = dir => [...files(dir)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  .map(([p, data]) => [p, digest(data.includes(0) ? data : data.toString('utf8').replace(/\r\n/g, '\n'))]);
+const definition = ({ regression, known, ...c }) => c;
+/** What a case's verdict depends on: its definition, its fixture and the skill text it can read. A change to any of them makes a recorded verdict stale. */
+export function inputs(c, root = ROOT, skills = path.join(root, 'skills')) {
+  const names = fs.readdirSync(skills).sort();
+  const catalog = c.kind === 'routing' || c.catalog
+    ? names.map(name => [name, fs.readFileSync(path.join(skills, name, 'SKILL.md'), 'utf8').match(/^description: (.+)$/m)?.[1] ?? '']) : [];
+  const fixture = c.fixture === 'none' ? [] : ['community', 'brand', 'mapping'].includes(c.fixture)
+    ? tree(path.join(root, 'fixtures/visual-quality')).filter(([p]) => p === `${c.fixture}.html`) : tree(path.join(root, 'evals/fixtures', c.fixture));
+  return digest(JSON.stringify({ case: definition(c), fixture, catalog, skills: (c.catalog ? names : [c.skill]).map(name => [name, tree(path.join(skills, name))]) }));
+}
+const ledgerFile = (version, root) => path.join(root, 'evals/results', `${version}.json`);
+const versionOrder = (a, b) => a.split('.').map(Number).reduce((order, part, i) => order || part - Number(b.split('.')[i]), 0);
+/** Fold finished runs into the committed ledger for a version. A run counts only when it used the case and skill text as they are now; unchanged cases carry over from the previous ledger. */
+export function record(version, dirs = [], { root = ROOT } = {}) {
+  if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error('Use record <version> [DIR...]');
+  const all = cases(root);
+  const file = ledgerFile(version, root);
+  const folder = path.dirname(file);
+  const previous = fs.existsSync(folder) ? fs.readdirSync(folder).map(name => name.match(/^(\d+\.\d+\.\d+)\.json$/)?.[1]).filter(v => v && versionOrder(v, version) < 0).sort(versionOrder).at(-1) : undefined;
+  const recorded = fs.existsSync(file) ? read(file).cases : previous
+    ? Object.fromEntries(Object.entries(read(ledgerFile(previous, root)).cases).map(([id, entry]) => [id, entry.inputs ? { carried: previous, ...entry } : entry])) : {};
+  const groups = new Map();
+  for (const dir of dirs.map(d => path.resolve(d))) {
+    const trials = fs.existsSync(path.join(dir, 'verdict.json')) ? [dir] : fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => /^trial-\d+$/.test(name)).map(name => path.join(dir, name)) : [];
+    if (!trials.length) throw new Error(`No verdict.json in ${dir} or its trial folders`);
+    for (const out of trials) {
+      const run = read(path.join(out, 'run.json'));
+      const c = all.find(known => known.id === run.case.id);
+      if (!c) throw new Error(`${run.case.id}: not a current case`);
+      if (run.arm !== 'after') throw new Error(`${c.id}: only after-arm runs are recorded`);
+      if (!isDeepStrictEqual(definition(run.case), definition(c)) || inputs(c, root, path.join(out, 'skills')) !== inputs(c, root)) throw new Error(`${c.id}: the run used a different case or skill text than the current tree; run it again`);
+      groups.set(c.id, [...(groups.get(c.id) ?? []), { verdict: read(path.join(out, 'verdict.json')), trace: read(path.join(out, 'trace.json')) }]);
+    }
+  }
+  for (const [id, runs] of groups) {
+    const { verdict, trace } = runs[0];
+    if (runs.some(r => r.verdict.host !== verdict.host || r.verdict.model !== verdict.model)) throw new Error(`${id}: trials must share one host and model`);
+    const count = pass => runs.filter(pass).length;
+    const passed = count(r => r.verdict.status === 'PASS');
+    const judge = runs.flatMap(r => r.verdict.results).find(check => check.judge)?.judge;
+    recorded[id] = {
+      // Single runs flip; a case holds when at least two thirds of its trials pass.
+      status: passed * 3 >= runs.length * 2 ? 'PASS' : count(r => r.verdict.status === 'FAIL') ? 'FAIL' : 'NOTRUN',
+      passed, trials: runs.length, host: verdict.host, hostVersion: trace.exposure?.hostVersion ?? null, model: verdict.model, judge: judge ? `${judge.host}/${judge.model}` : null,
+      inputs: inputs(all.find(c => c.id === id), root),
+      checks: Object.fromEntries(verdict.results.map(check => [check.id, `${count(r => r.verdict.results.find(other => other.id === check.id)?.status === 'PASS')}/${runs.length}`])),
+    };
+  }
+  const lines = all.map(c => c.id).sort().map(id => {
+    const entry = recorded[id];
+    return `    ${JSON.stringify(id)}: ${JSON.stringify(!entry?.inputs ? { status: 'NOTRUN' } : entry.inputs === inputs(all.find(c => c.id === id), root) ? entry : { status: 'NOTRUN', reason: 'case, fixture or skill text changed after the recorded run' })}`;
+  });
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(file, `{\n  "schema": 1,\n  "version": ${JSON.stringify(version)},\n  "cases": {\n${lines.join(',\n')}\n  }\n}\n`);
+  const written = read(file).cases;
+  return { file: path.relative(root, file).split(path.sep).join('/'), recorded: [...groups.keys()], pass: Object.values(written).filter(e => e.status === 'PASS').length, fail: Object.values(written).filter(e => e.status === 'FAIL').length, notrun: Object.values(written).filter(e => e.status === 'NOTRUN').length };
+}
+/** Regression cases that the ledger for a version does not settle. Reads files only; never calls a model. */
+export function unsettled(version, root = ROOT) {
+  const required = cases(root).filter(c => c.regression);
+  if (!required.length) return [];
+  const recorded = fs.existsSync(ledgerFile(version, root)) ? read(ledgerFile(version, root)).cases ?? {} : {};
+  return required.flatMap(c => {
+    const entry = recorded[c.id];
+    if (c.known !== undefined && !/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/issues\/\d+$/.test(c.known)) return [`${c.id}: "known" must be the URL of the issue that tracks the failure`];
+    if (!entry?.inputs || entry.status === 'NOTRUN' || entry.inputs !== inputs(c, root)) return [`${c.id}: not run on the current case and skill text`];
+    if (entry.status === 'FAIL' && !c.known) return [`${c.id}: fails ${entry.passed}/${entry.trials}; fix it, or add "known" with the tracking issue URL to the case`];
+    return [];
+  });
+}
 export function compare(dirs) {
   const rows = dirs.map(dir => read(path.join(dir, 'verdict.json')));
   if (!rows.length) throw new Error('No runs');
@@ -457,7 +533,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } else if (command === 'judge') result = judge(id, parse(['host', 'model', 'budget', 'timeout-ms'], ['budget', 'timeout-ms']));
     else if (command === 'assess') result = assess(id);
     else if (command === 'compare') result = compare([id, ...args]);
-    else throw new Error('Use list | prepare <case> --host H --model M --out NEW_DIR [--arm before|after|none --source DIR --trial N] | run <case> (prepare options) [--trials N --budget USD --timeout-ms N --web on --judge-model M --judge-host H --judge-budget USD] | judge DIR --host H --model M | assess DIR | compare DIR...');
+    else if (command === 'record') result = record(id, args);
+    else throw new Error('Use list | prepare <case> --host H --model M --out NEW_DIR [--arm before|after|none --source DIR --trial N] | run <case> (prepare options) [--trials N --budget USD --timeout-ms N --web on --judge-model M --judge-host H --judge-budget USD] | judge DIR --host H --model M | assess DIR | compare DIR... | record <version> [DIR...]');
     console.log(JSON.stringify(result, null, 2));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

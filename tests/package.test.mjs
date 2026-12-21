@@ -45,6 +45,14 @@ test('release check permits docs, requires a version increase for shipped change
   for (const host of ['claude', 'codex']) setVersion(host, '0.0.1');
   assert.equal(cli('sync', source).status, 0);
   assert.throws(() => checkRelease(base, source), /bump both adapter versions/);
+
+  // A regression case must be settled in the ledger of the version being released.
+  for (const host of ['claude', 'codex']) setVersion(host, '1.0.0');
+  assert.equal(cli('sync', source).status, 0);
+  const regression = { id: 'guard', requirements: ['R-1'], skill: 'build', fixture: 'none', request: 'Do it.', checks: [], forbiddenEffects: [], regression: true };
+  fs.mkdirSync(path.join(source, 'evals/behavior'), { recursive: true });
+  fs.writeFileSync(path.join(source, 'evals/behavior/cases.json'), JSON.stringify([regression]));
+  assert.throws(() => checkRelease(base, source), /evals\/results\/1\.0\.0\.json does not settle[\s\S]*guard: not run[\s\S]*evaluate\.mjs run <case>[\s\S]*evaluate\.mjs record 1\.0\.0/);
 });
 test('standalone source contains all shared references and check detects drift', t => {
   const source = fixture(t);

@@ -279,7 +279,7 @@ npx skills@latest update --global --source Mrbaeksang/skills
 
 ## 검증과 기여
 
-설치 성공과 모델의 작업 성공은 별개입니다. 패키징 검사와 실제 에이전트 행동 평가를 구분합니다. 최신 변경은 [변경 내역](CHANGELOG.md)과 [릴리스](https://github.com/Mrbaeksang/skills/releases), 과거 평가 사례는 [0.5.0 평가 기록](evals/results/2026-11-06.md)에서 확인할 수 있습니다. 과거 평가가 현재 모든 버전·호스트의 동작을 보장하지는 않습니다.
+설치 성공과 모델의 작업 성공은 별개입니다. 패키징 검사와 실제 에이전트 행동 평가를 구분합니다. 최신 변경은 [변경 내역](CHANGELOG.md)과 [릴리스](https://github.com/Mrbaeksang/skills/releases), 버전별 회귀 사례 판정은 [evals/results](evals/results/)에 있고 과거 평가 사례는 [0.5.0 평가 기록](evals/results/2026-11-06.md)에서 확인할 수 있습니다. 과거 평가가 현재 모든 버전·호스트의 동작을 보장하지는 않습니다.
 
 스킬은 Markdown과 로컬 참조로 구성됩니다. 에이전트의 파일 읽기·shell·browser·tracker 도구를 사용하며, 별도 상주 runtime이나 vendor SDK를 설치하지 않습니다. 유지보수 도구는 Node.js 표준 라이브러리만 사용합니다.
 

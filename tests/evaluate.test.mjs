@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
-import { cases, prepare, assess, compare, run, judge } from '../scripts/evaluate.mjs';
+import { cases, prepare, assess, compare, run, judge, record, unsettled, inputs } from '../scripts/evaluate.mjs';
 import '../evals/fixtures/product-ui/server.test.mjs';
 
 test('routing cases cover every shipped entry', () => {
@@ -323,6 +323,55 @@ test('stage order and a plan said before the first change are read from the trac
   const planned = runWith(t, 'baek-plan-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), ['say', 'Plan: search then count, each checked by running the CLI.'], edit(cwd)]));
   assert.equal(check(planned.verdict, 'plan-first').status, 'NOTRUN');
   assert.equal(JSON.parse(fs.readFileSync(path.join(planned.out, 'trace.json'), 'utf8')).said[0].before, 1);
+});
+
+test('the ledger keeps only runs of the current case and skills, and a changed skill makes just its cases stale', t => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'skills-ledger-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const name of ['skills', 'evals', 'fixtures']) fs.cpSync(new URL(`../${name}`, import.meta.url), path.join(root, name), { recursive: true });
+  fs.rmSync(path.join(root, 'evals/results'), { recursive: true, force: true });
+  const flag = (id, extra) => {
+    const file = path.join(root, 'evals/behavior/cases.json');
+    fs.writeFileSync(file, JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).map(c => (c.id === id ? { ...c, ...extra } : c))));
+  };
+  for (const id of ['copy-no-review', 'setup-register-check']) flag(id, { regression: true });
+  assert.equal(unsettled('9.9.9', root).length, 2);
+
+  const edit = cwd => {
+    const file = path.join(cwd, 'community.html');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('placeholder="검색어를 입력하세요"', 'placeholder="우리 동네에서 찾아보세요"'));
+    return ['Edit', { file_path: file, old_string: 'a', new_string: 'b' }];
+  };
+  const copy = runWith(t, 'copy-no-review', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], edit(cwd)]));
+  fs.writeFileSync(path.join(copy.out, 'review.json'), JSON.stringify({ checks: { 'scope-preserved': { status: 'PASS', reason: 'Only the placeholder changed', evidence: 'changes.diff' } } }));
+  assert.equal(assess(copy.out).status, 'PASS');
+  const setup = runWith(t, 'setup-register-check', 'claude', claudeHost(() => []));
+  const summary = record('9.9.9', [copy.out, setup.out], { root });
+  assert.deepEqual([summary.file, summary.recorded.sort()], ['evals/results/9.9.9.json', ['copy-no-review', 'setup-register-check']]);
+  const ledger = () => JSON.parse(fs.readFileSync(path.join(root, 'evals/results/9.9.9.json'), 'utf8')).cases;
+  assert.deepEqual([ledger()['copy-no-review'].status, ledger()['copy-no-review'].checks['placeholder-only'], ledger()['setup-register-check'].status, ledger()['copy-only'].status], ['PASS', '1/1', 'FAIL', 'NOTRUN']);
+  assert.ok(!fs.readFileSync(path.join(root, 'evals/results/9.9.9.json'), 'utf8').includes('skills-eval-run'), 'the ledger holds no run folder path');
+
+  // A failing regression case is accepted only with the issue that tracks it.
+  assert.match(unsettled('9.9.9', root).join('\n'), /^setup-register-check: fails 0\/1; fix it, or add "known"/);
+  flag('setup-register-check', { known: 'tracked somewhere' });
+  assert.match(unsettled('9.9.9', root).join('\n'), /"known" must be the URL of the issue/);
+  flag('setup-register-check', { known: 'https://github.com/example/skills/issues/1' });
+  assert.deepEqual(unsettled('9.9.9', root), []);
+
+  // Line endings do not change the hash; an edit to one skill makes only the cases that read it stale.
+  const build = path.join(root, 'skills/build/SKILL.md');
+  const before = inputs(cases(root).find(c => c.id === 'copy-no-review'), root);
+  fs.writeFileSync(build, fs.readFileSync(build, 'utf8').replace(/\r?\n/g, '\r\n'));
+  assert.equal(inputs(cases(root).find(c => c.id === 'copy-no-review'), root), before);
+  fs.appendFileSync(build, '\nA new rule.\n');
+  assert.deepEqual(unsettled('9.9.9', root), ['copy-no-review: not run on the current case and skill text']);
+  assert.throws(() => record('9.9.9', [copy.out], { root }), /different case or skill text than the current tree; run it again/);
+
+  // The next version starts from what is still valid: the unchanged case carries over, the stale one is NOTRUN.
+  record('10.0.0', [], { root });
+  const next = JSON.parse(fs.readFileSync(path.join(root, 'evals/results/10.0.0.json'), 'utf8')).cases;
+  assert.deepEqual([next['setup-register-check'].carried, next['copy-no-review'].status], ['9.9.9', 'NOTRUN']);
 });
 
 test('only a case that allows delegation gets the host agent tool', t => {

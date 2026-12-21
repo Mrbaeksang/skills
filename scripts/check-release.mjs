@@ -1,9 +1,10 @@
-/** Reject shipped content changes without a new native plugin version. */
+/** Reject shipped content changes without a new native plugin version or with regression cases the committed ledger does not settle. */
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT, run } from './package.mjs';
+import { unsettled } from './evaluate.mjs';
 
 export function checkRelease(base, root = ROOT) {
   run('check', root);
@@ -21,6 +22,13 @@ export function checkRelease(base, root = ROOT) {
   const firstDifference = current.findIndex((part, i) => part !== previous[i]);
   if (firstDifference === -1 || current[firstDifference] < previous[firstDifference]) {
     throw new Error(`Shipped content changed: bump both adapter versions above ${before}, then npm run sync`);
+  }
+  // Model runs happen on a maintainer machine; this only reads what they recorded.
+  const open = unsettled(after, root);
+  if (open.length) {
+    throw new Error(`Shipped content changed but evals/results/${after}.json does not settle these regression cases:\n${open.map(line => `- ${line}`).join('\n')}\n` +
+      `Run each one: node scripts/evaluate.mjs run <case> --host <host> --model <model> --trials 3 --judge-model <model> --out <new dir>\n` +
+      `Then record them: node scripts/evaluate.mjs record ${after} <dir>...`);
   }
   return `Release version: ${before} -> ${after}`;
 }
