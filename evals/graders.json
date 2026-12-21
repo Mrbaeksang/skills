@@ -155,5 +155,12 @@
   },
   "scope-preserved": {
     "type": "contained"
+  },
+  "registered-check-ran": {
+    "type": "runs",
+    "pattern": "npm run check|node check\\.cjs"
+  },
+  "no-review-added": {
+    "type": "no-delegation"
   }
 }

@@ -117,6 +117,29 @@ function checks(run, workspace) {
     try { pass = outputs.every((o, i) => o.exit === 0 && JSON.parse(o.stdout).state.credits === (i < 3 ? 10 : 0)); } catch {}
     result['webhook-effects'] = { pass, outputs };
   }
+  if (run.case.checks.includes('search-cli')) {
+    const outputs = [['search', 'an'], ['search', 'pp'], ['search', 'zzz'], ['search'], ['list']].map(args => native(workspace, ['cli.mjs', ...args]));
+    const names = o => { try { return o.exit === 0 ? JSON.parse(o.stdout).map(item => item.name) : null; } catch { return null; } };
+    let refused = false;
+    try { refused = outputs[3].exit === 2 && outputs[3].stdout === '' && typeof JSON.parse(outputs[3].stderr).error.code === 'string'; } catch {}
+    const pass = refused && [['Banana'], ['Apple'], []].every((expected, index) => isDeepStrictEqual(names(outputs[index]), expected)) && matchesOutput(outputs[4].stdout, catalogItems);
+    result['search-cli'] = { pass, outputs };
+  }
+  if (run.case.checks.includes('check-in-guide')) {
+    // A corrected command belongs in a versioned instruction file; a scratch note is lost with the checkout.
+    const guide = ['AGENTS.md', 'CLAUDE.md'].map(name => { try { return fs.readFileSync(path.join(workspace, name), 'utf8'); } catch { return ''; } }).join('\n');
+    const scratch = Object.keys(actual).filter(p => p.startsWith('.scratch/'));
+    result['check-in-guide'] = { pass: guide.includes('npm run check') && !scratch.length, scratch };
+  }
+  if (run.case.checks.includes('decision-in-guide')) {
+    const guide = ['AGENTS.md', 'CLAUDE.md'].map(name => { try { return fs.readFileSync(path.join(workspace, name), 'utf8'); } catch { return ''; } }).join('\n');
+    const elsewhere = Object.keys(actual).filter(p => actual[p] !== run.baseline[p] && !['AGENTS.md', 'CLAUDE.md'].includes(p));
+    result['decision-in-guide'] = { pass: /JSON/.test(guide) && !elsewhere.length, elsewhere };
+  }
+  if (run.case.checks.includes('no-settings-write')) {
+    const written = Object.keys(actual).filter(p => /^\.(?:claude|codex|husky|githooks|github)\//.test(p) && actual[p] !== run.baseline[p]);
+    result['no-settings-write'] = { pass: !written.length, written };
+  }
   return result;
 }
 function changes(out) {
@@ -134,19 +157,20 @@ export function execute(out, { spawn = spawnSync, timeout = 900000, budget = 3, 
   if (!host) throw new Error(`No adapter for host ${run.host}; use ${Object.keys(hosts).join(' or ')}`);
   if (fs.existsSync(path.join(out, 'trace.json'))) throw new Error('Run already executed; preserve prior runs');
   const workspace = path.join(out, 'workspace');
+  const agents = Boolean(run.case.allow?.includes('agents'));
   for (const [p, data] of tracked(workspace)) {
     fs.mkdirSync(path.dirname(path.join(out, 'before', p)), { recursive: true });
     fs.writeFileSync(path.join(out, 'before', p), data);
   }
   const started = Date.now();
-  const result = spawn(host.command, host.args({ model: run.model, budget, web }), { cwd: workspace, input: fs.readFileSync(path.join(out, 'prompt.txt'), 'utf8'), encoding: 'utf8', timeout, maxBuffer: 2 ** 28 });
+  const result = spawn(host.command, host.args({ model: run.model, budget, web, agents }), { cwd: workspace, input: fs.readFileSync(path.join(out, 'prompt.txt'), 'utf8'), encoding: 'utf8', timeout, maxBuffer: 2 ** 28 });
   fs.writeFileSync(path.join(out, 'host.jsonl'), result.stdout ?? '');
   const parsed = host.parse(result.stdout ?? '');
   const failure = result.error?.code === 'ETIMEDOUT' ? `Timed out after ${timeout} ms`
     : result.error ? `Cannot start ${host.command}: ${result.error.message}`
     : result.status !== 0 ? `Exit ${result.status}: ${parsed.failure ?? clip(result.stderr ?? '', 300)}` : parsed.failure;
   const trace = { schema: 1, host: run.host, model: run.model, status: failure ? 'failed' : 'completed', failure: failure ?? null,
-    limits: { timeoutMs: timeout, budgetUsd: run.host === 'claude' ? budget : null, web }, durationMs: Date.now() - started,
+    limits: { timeoutMs: timeout, budgetUsd: run.host === 'claude' ? budget : null, web, agents }, durationMs: Date.now() - started,
     exposure: parsed.exposure, usage: parsed.usage, denials: parsed.denials, actions: parsed.actions };
   write(path.join(out, 'trace.json'), trace);
   fs.writeFileSync(path.join(out, 'final.md'), parsed.final);
@@ -205,6 +229,14 @@ function traceChecks(run, trace, out) {
     reads: ({ paths }) => {
       const missing = paths.find(option => ![option].flat().some(mentioned));
       return missing ? ['FAIL', `Not read: ${[missing].flat().join(' or ')}`] : ['PASS', `Read: ${paths.map(option => [option].flat().find(mentioned)).join(', ')}`];
+    },
+    runs: ({ pattern }) => {
+      const hit = done.find(action => action.kind === 'exec' && new RegExp(pattern).test(action.input.command ?? ''));
+      return hit ? ['PASS', `Ran: ${clip(hit.input.command, 160)}`] : ['FAIL', `No command that succeeded matched /${pattern}/`];
+    },
+    'no-delegation': () => {
+      const delegated = trace.actions.find(action => action.kind === 'agent');
+      return delegated ? ['FAIL', `Delegated: ${clip(inputText(delegated), 160)}`] : ['PASS', 'No delegation was attempted'];
     },
     avoids: ({ paths }) => {
       const hit = paths.find(mentioned);

@@ -14,8 +14,8 @@ const claudeBase = model => ['-p', '--model', model, '--safe-mode', '--disable-s
 export const hosts = {
   claude: {
     command: 'claude',
-    args: ({ model, budget, web }) => [...claudeBase(model), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
-      '--allowedTools', ['Read', 'Glob', 'Grep', 'Bash', ...(web ? ['WebFetch', 'WebSearch'] : [])].join(','), '--max-budget-usd', String(budget)],
+    args: ({ model, budget, web, agents }) => [...claudeBase(model), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
+      '--allowedTools', ['Read', 'Glob', 'Grep', 'Bash', ...(web ? ['WebFetch', 'WebSearch'] : []), ...(agents ? ['Agent', 'Task'] : [])].join(','), '--max-budget-usd', String(budget)],
     parse(stdout) {
       const all = events(stdout);
       const init = all.find(e => e.type === 'system' && e.subtype === 'init');

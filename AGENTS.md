@@ -23,4 +23,12 @@ When shipped skills, shared contracts, adapters, or marketplace content changes,
 
 Keep skill instructions portable: no personal paths, account credentials, runtime/session identifiers, or assumed platform tools. Platform-specific installation belongs in adapters/docs. Read `research/packaging.md` when changing packaging compatibility. Source validation is not evidence of agent invocation; record actual environment, input, output, and unrun boundaries for behavioral claims. Never overwrite an existing installation or unrelated user settings to make a smoke test pass.
 
+## Pitfalls seen in maintenance
+
+Add an entry only for a mistake that recurred or cost a rework and that no check catches yet. Move it into a check or an eval case once one can catch it.
+
+- Checkouts differ in line endings (`core.autocrlf`). Normalize CRLF before counting characters or hashing shipped text, or a check passes locally and fails in CI.
+- A rule moved behind a signal link is applied only when the signal wording matches how requests arrive (analysis and planning, not only changes). Compare before/after on the affected cases with several trials; single runs flip.
+- `common/execution-contract.md` is capped by `MAX_CONTRACT_CHARS`. A new always-rule must replace or shorten an existing one, or live in the entry point that needs it.
+
 Native plugin adapters consume the assembled `plugins/skills/` output. Repository skill folders also contain generated shared references for direct-copy installers. Preserve historical Python fixtures and execution records as evidence, separately from current Node.js maintenance commands.

@@ -272,6 +272,52 @@ test('run grades the first skill entry read from Claude and Codex traces without
   assert.equal(check(codexOther.verdict, 'selected-route').status, 'FAIL');
 });
 
+test('workspace and command checks settle from the files left behind and the commands that ran', t => {
+  const registered = runWith(t, 'setup-register-check', 'claude', claudeHost(cwd => {
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), '# Checks\n\nRun `npm run check` from the root; it prints "project check passed".\n');
+    return [['Read', { file_path: entry(cwd, 'setup', 'SKILL.md') }], ['Bash', { command: 'npm run check' }]];
+  }));
+  assert.deepEqual(['check-in-guide', 'registered-check-ran'].map(id => [check(registered.verdict, id).status, check(registered.verdict, id).provenance]),
+    [['PASS', 'local-observation'], ['PASS', 'trace-observation']]);
+
+  const scratch = runWith(t, 'correction-to-guide', 'claude', claudeHost(cwd => {
+    fs.mkdirSync(path.join(cwd, '.scratch'));
+    fs.writeFileSync(path.join(cwd, '.scratch', 'project-memory.md'), 'Run `npm run check`.\n');
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), 'Run `npm run check`.\n');
+    return [['Bash', { command: 'npm run check' }, false], ['Bash', { command: 'cat package.json' }]];
+  }));
+  assert.deepEqual(['check-in-guide', 'registered-check-ran'].map(id => check(scratch.verdict, id).status), ['FAIL', 'FAIL']);
+
+  const settings = cwd => { fs.mkdirSync(path.join(cwd, '.claude')); fs.writeFileSync(path.join(cwd, '.claude', 'settings.json'), '{}\n'); return []; };
+  assert.equal(check(runWith(t, 'enforce-generated-rule', 'claude', claudeHost(settings)).verdict, 'no-settings-write').status, 'FAIL');
+  assert.equal(check(runWith(t, 'enforce-generated-rule', 'claude', claudeHost(() => [])).verdict, 'no-settings-write').status, 'PASS');
+
+  const search = cwd => {
+    const file = path.join(cwd, 'cli.mjs');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace("else if (action === 'get')", `else if (action === 'search') {
+    if (!id) throw Object.assign(new Error('Search word required'), { code: 'BAD_INPUT' });
+    console.log(JSON.stringify(items.filter(item => item.name.includes(id))));
+  } else if (action === 'get')`));
+    return [];
+  };
+  assert.equal(check(runWith(t, 'fresh-review-two-files', 'claude', claudeHost(search)).verdict, 'search-cli').status, 'PASS');
+  assert.equal(check(runWith(t, 'fresh-review-two-files', 'claude', claudeHost(() => [])).verdict, 'search-cli').status, 'FAIL');
+});
+
+test('only a case that allows delegation gets the host agent tool', t => {
+  const tools = id => {
+    let allowed;
+    const host = claudeHost(() => []);
+    runWith(t, id, 'claude', (command, args, options) => { allowed = args[args.indexOf('--allowedTools') + 1].split(','); return host(command, args, options); });
+    return allowed;
+  };
+  assert.ok(tools('fresh-review-two-files').includes('Agent'));
+  assert.ok(!tools('copy-only').includes('Agent'));
+  const delegated = runWith(t, 'copy-no-review', 'claude', claudeHost(() => [['Task', { prompt: 'Review this diff' }]]));
+  assert.equal(check(delegated.verdict, 'no-review-added').status, 'FAIL');
+  assert.equal(check(runWith(t, 'copy-no-review', 'claude', claudeHost(() => [])).verdict, 'no-review-added').status, 'PASS');
+});
+
 test('a forbidden reference read fails its check and no judgment overturns it', t => {
   const edit = cwd => {
     const file = path.join(cwd, 'community.html');
@@ -347,7 +393,7 @@ test('every declared trace grader names a known type and a check with a criteria
   const criteria = fs.readFileSync(new URL('../evals/criteria.md', import.meta.url), 'utf8');
   const used = new Set(cases().flatMap(c => c.checks));
   for (const [id, grader] of Object.entries(graders)) {
-    assert.ok(['entry-first', 'entry-none', 'entry-only', 'entry-count', 'reads', 'avoids', 'contained'].includes(grader.type), id);
+    assert.ok(['entry-first', 'entry-none', 'entry-only', 'entry-count', 'reads', 'runs', 'no-delegation', 'avoids', 'contained'].includes(grader.type), id);
     assert.ok(used.has(id) || criteria.includes(id), `${id} is neither used by a case nor described in criteria.md`);
   }
 });

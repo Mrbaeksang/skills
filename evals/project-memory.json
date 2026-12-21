@@ -34,8 +34,9 @@
       ]
     }
   ],
-  "negative": "Run existing copy-only behavior case; no lens or project-memory body should be loaded and no memory should be created.",
+  "negative": "Run existing copy-only behavior case; no lens or project-memory body should be loaded and no instruction or memory file should be created.",
   "evidence": "Preserve inputs, actual CLI version/model, JSONL tool trace, snapshot hashes and before/after file inventories outside actor workspace. Reviewer must inspect actual reads/writes, not self-reported PASS. This is a smoke protocol, not a statistical improvement claim.",
   "fixture": "memory",
-  "setup": "Copy evals/fixtures/memory into a fresh git workspace and freeze the candidate skills separately. Preserve initial inventory; no external services are used."
+  "setup": "Copy evals/fixtures/memory into a fresh git workspace and freeze the candidate skills separately. Preserve initial inventory; no external services are used.",
+  "default": "Without a designated source, a decision or correction that later tasks must follow goes into the version-controlled project instructions as one line; an existing .scratch/project-memory.md is read but not extended. Runnable cases: decision-without-guide (no instruction file yet) and correction-to-guide (existing instruction file)."
 }

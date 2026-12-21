@@ -1,0 +1,2 @@
+generated from src/page.txt
+Welcome
