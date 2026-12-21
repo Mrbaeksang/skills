@@ -220,19 +220,36 @@ function mutates(command) {
   return /(^|[^<>&=-])>{1,2}(?![>&])/.test(bare) || /(?:^|[\s;&|(])(?:tee|touch|mkdir|cp|mv|rm|apply_patch|patch)\b|\bgit apply\b|\bsed\s+(?:-\w+\s+)*-\w*i\b/.test(bare);
 }
 const PEEK_LINES = 12;
+const unwrapShell = command => command.match(/^(?:\S*\/)?(?:bash|sh|zsh) -l?c (['"])([\s\S]*)\1$/)?.[2] ?? command;
 /** Skill entries the run opened, in order. A read limited to the frontmatter compares candidates (peek); it does not apply the skill. */
 function entriesRead(trace, out) {
+  const workspace = path.join(out, 'workspace');
+  const entry = file => {
+    const [name, leaf, ...rest] = path.relative(path.join(out, 'skills'), file).split(path.sep);
+    return leaf === 'SKILL.md' && !rest.length && /^[a-z0-9-]+$/.test(name) ? name : null;
+  };
   const opened = [];
   for (const action of trace.actions) {
     if (!action.ok) continue;
-    const text = inputText(action);
-    const head = action.kind === 'exec' && text.match(/\bhead\s+(?:-n\s*|-)(\d+)\b/);
-    const peek = (Number.isInteger(action.input?.limit) && action.input.limit <= PEEK_LINES && !(action.input.offset > 1)) || Boolean(head && Number(head[1]) <= PEEK_LINES);
-    const files = [...text.matchAll(/([^\s'"`]*skills\/([a-z0-9-]+)\/SKILL\.md)/g)].map(([, file, name]) => [file, name]);
-    // cd <skill folder> && cat SKILL.md
-    for (const [, folder, name] of text.matchAll(/\bcd\s+['"]?([^\s'"`;&|]*skills\/([a-z0-9-]+))\/?['"]?\s*(?:&&|;)[^\n]*?(?<![\w/.-])SKILL\.md/g)) files.push([`${folder}/SKILL.md`, name]);
-    for (const [file, name] of files) {
-      if (path.resolve(out, 'workspace', file) === path.join(out, 'skills', name, 'SKILL.md')) opened.push({ name, peek });
+    if (action.kind === 'exec') {
+      // Follow each cd through the command so a relative SKILL.md resolves where the shell would resolve it.
+      let cwd = workspace;
+      for (const raw of unwrapShell(action.input.command ?? '').replaceAll('\\', '/').split(/&&|\|\||[;\n]/)) {
+        const part = raw.trim().replace(/^(?:(?:then|do|else)\s+|[({]\s*)+/, '');
+        const cd = part.match(/^cd\s+(['"]?)([^\s'"`)}]+)\1/);
+        if (cd) { cwd = path.resolve(cwd, cd[2]); continue; }
+        const head = part.match(/\bhead\s+(?:-n\s*|-)(\d+)\b/);
+        for (const [token] of part.matchAll(/[^\s'"`<>()]*SKILL\.md/g)) {
+          const name = entry(path.resolve(cwd, token));
+          if (name) opened.push({ name, peek: Boolean(head && Number(head[1]) <= PEEK_LINES) });
+        }
+      }
+      continue;
+    }
+    const peek = Number.isInteger(action.input?.limit) && action.input.limit <= PEEK_LINES && !(action.input.offset > 1);
+    for (const [token] of inputText(action).matchAll(/[^\s'"`]*SKILL\.md/g)) {
+      const name = entry(path.resolve(workspace, token));
+      if (name) opened.push({ name, peek });
     }
   }
   return opened;

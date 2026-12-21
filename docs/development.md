@@ -39,4 +39,14 @@ sync 결과를 diff로 검토하고 필요한 변경만 커밋합니다. 사용�
 
 smoke:install은 격리된 임시 프로젝트에 실제 Skills CLI로 설치하고 포함 파일을 확인합니다. 모델 실행이나 browser 검증 성공을 의미하지 않습니다.
 
+격리 평가도 설치본이 아닙니다. 설치본에서는 사용자의 전역 지침과 슬래시 호출이 함께 적용되어 같은 요청의 결과가 달라질 수 있습니다. `baek`처럼 사용자가 직접 부르는 흐름을 바꿨으면 릴리스 전에 배포본을 임시 plugin으로 올려 실제 호스트에서 호출해 봅니다. 설치본과 구분되도록 복사본의 plugin 이름을 바꿉니다.
+
+```sh
+cp -r plugins/skills /tmp/probe-plugin   # 복사본 .claude-plugin/plugin.json의 name을 sx처럼 바꾼다
+cd <임시 프로젝트>
+claude -p "/sx:baek <요청>" --plugin-dir /tmp/probe-plugin --permission-mode acceptEdits --no-session-persistence --output-format stream-json --verbose
+```
+
+출력에서 호출한 스킬과 순서를 보고 임시 프로젝트에 남은 파일을 확인합니다. 한 번의 실행은 뒤집히므로 같은 요청을 세 번 실행합니다. 병합 뒤에는 설치본(`/skills:baek`)으로 같은 요청을 다시 확인합니다. 여기서 드러난 실패는 경쟁하는 지침을 사례의 요청에 넣어 평가 사례로 옮깁니다.
+
 단독 설치는 `npm run smoke:install -- <저장소 URL 또는 절대 경로> talk`처럼 검사합니다. 선택한 스킬만 설치됐는지, 모든 참조가 자체 폴더 안에서 해결되는지, 원본 bytes와 같은지 확인합니다. 신규 스킬의 실제 판단은 별도 사례로 평가하고 패키징 통과를 행동 검증으로 보고하지 않습니다. UI 시각적 판단은 [시각 품질 행동 fixture](../fixtures/visual-quality/README.md)의 장식 과잉·브랜드 예외·문구만 수정 사례로 별도 평가하며, 모델/환경·diff·실제 UI 관찰과 NOTRUN을 기록합니다.

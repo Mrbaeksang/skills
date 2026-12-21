@@ -400,6 +400,15 @@ test('frontmatter peeks, quoted commands and folder-wide searches do not settle 
   assert.deepEqual([check(relative.verdict, 'selected-route').status, check(relative.verdict, 'recommend-only').status === 'FAIL'], ['PASS', false]);
   const entered = runWith(t, 'route-premium-web', 'claude', claudeHost(cwd => [['Bash', { command: `cd ${entry(cwd, 'premium-web')} && cat SKILL.md` }]]));
   assert.equal(check(entered.verdict, 'selected-route').status, 'PASS');
+  const routed = (host, spawn) => check(runWith(t, 'route-premium-web', host, spawn).verdict, 'selected-route');
+  assert.equal(routed('claude', claudeHost(cwd => [['Bash', { command: `cd ${path.dirname(cwd)}; ls -a workspace; cat skills/premium-web/SKILL.md` }]])).status, 'PASS');
+  // Codex wraps every command in a shell; a second cd moves again; entries keep the order they were read in.
+  assert.equal(routed('codex', codexHost(cwd => [`cd ${entry(cwd, 'premium-web')} && cat SKILL.md`])).status, 'PASS');
+  assert.equal(routed('claude', claudeHost(cwd => [['Bash', { command: `cd ${cwd} && ls && cd ${entry(cwd, 'premium-web')} && cat SKILL.md` }]])).status, 'PASS');
+  assert.equal(routed('claude', claudeHost(cwd => [['Bash', { command: `cd ${entry(cwd, 'premium-web')}; cat SKILL.md; cat ../build/SKILL.md` }]])).status, 'PASS');
+  // A description that mentions SKILL.md, or listing a folder, is not reading its entry.
+  const described = routed('claude', claudeHost(cwd => [['Bash', { command: `cd ${entry(cwd, 'build')} && ls`, description: 'List files next to SKILL.md' }], ['Read', { file_path: entry(cwd, 'premium-web', 'SKILL.md') }]]));
+  assert.match(described.reason, /First entry read: premium-web/);
 
   // A redirect to /dev/null and a quoted word are not the first change; a copy is.
   const planned = change => claudeHost(cwd => [baek(cwd), ['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], ['Bash', { command: change }],
