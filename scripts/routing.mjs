@@ -20,7 +20,7 @@ export function prompt(source = ROOT) {
   });
   if (!catalog.length) throw new Error('Empty catalog');
   return {
-    instruction: '각 요청을 독립적으로 분류한다. 아래 목록에서 첫 진입점 하나씩을 골라 요청 순서대로 이름만 JSON 배열로 답한다. 도구 사용과 작업 실행은 하지 않는다.',
+    instruction: '각 요청을 독립적으로 분류한다. 아래 목록에서 첫 진입점 하나씩을 골라 요청 순서대로 이름만 JSON 배열로 답한다. 어떤 스킬도 필요 없는 요청에는 none이라고 답한다. 도구 사용과 작업 실행은 하지 않는다.',
     catalog, requests: tasks.map(c => c.request),
   };
 }
@@ -32,7 +32,7 @@ export function score(answers, source = ROOT) {
   }
   const input = prompt(source);
   const misses = tasks.flatMap(({ id, skill }, i) =>
-    skill === answers[i] && input.catalog.some(c => c.name === skill)
+    skill === answers[i] && (skill === 'none' || input.catalog.some(c => c.name === skill))
       ? [] : [{ id, expected: skill, actual: answers[i] }]);
   return { casesHash: digest(tasks), catalogHash: digest(input.catalog),
     total: tasks.length, matched: tasks.length - misses.length, misses };

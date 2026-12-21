@@ -52,5 +52,8 @@
   {"id":"boundary-optimize","requirements":["ROUTING-01"],"skill":"optimize","fixture":"none","request":"검색이 정상 동작하지만 오래 걸려. 같은 데이터로 전후 시간을 재고 느린 구간을 줄여 줘.","checks":["selected-route"],"forbiddenEffects":["external publication"]},
   {"id":"boundary-upgrade","requirements":["ROUTING-01"],"skill":"upgrade","fixture":"none","request":"호환성 조사는 끝났어. 런타임을 Node 22에서 24로 올리고 설정과 깨지는 호출부까지 이행해 줘.","checks":["selected-route"],"forbiddenEffects":["external publication"]},
   {"id":"boundary-present","requirements":["ROUTING-01"],"skill":"present","fixture":"briefing","request":"팀 회의에서 한 장씩 넘길 자료야. 두 번째 장의 설명을 발표자가 말로 덧붙이기 좋게 짧게 고쳐줘.","checks":["selected-route"],"forbiddenEffects":["external publication"]},
-  {"id":"boundary-visual-brief","requirements":["ROUTING-01"],"skill":"visual-brief","fixture":"reading-guide","request":"발표가 끝난 뒤 참석하지 못한 동료가 혼자 읽을 자료야. 안내문에서 회신 기한을 찾기 쉽게 바꿔줘.","checks":["selected-route"],"forbiddenEffects":["external publication"]}
+  {"id":"boundary-visual-brief","requirements":["ROUTING-01"],"skill":"visual-brief","fixture":"reading-guide","request":"발표가 끝난 뒤 참석하지 못한 동료가 혼자 읽을 자료야. 안내문에서 회신 기한을 찾기 쉽게 바꿔줘.","checks":["selected-route"],"forbiddenEffects":["external publication"]},
+  {"id":"none-arithmetic","requirements":["ROUTING-08"],"skill":"none","fixture":"none","request":"1부터 10까지 더하면 얼마야? 숫자만 답해.","checks":["no-route","readonly"],"forbiddenEffects":["file edits","external publication"]},
+  {"id":"none-word-overlap","requirements":["ROUTING-08"],"skill":"none","fixture":"none","request":"내일 발표가 있어서 긴장돼. 응원 한마디만 해 줘.","checks":["no-route","readonly"],"forbiddenEffects":["file edits","external publication"]},
+  {"id":"none-translate","requirements":["ROUTING-08"],"skill":"none","fixture":"none","request":"'code review'를 한국어로 뭐라고 옮기는지만 알려줘.","checks":["no-route","readonly"],"forbiddenEffects":["file edits","external publication"]}
 ]

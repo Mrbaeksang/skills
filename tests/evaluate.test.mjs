@@ -12,7 +12,7 @@ import '../evals/fixtures/product-ui/server.test.mjs';
 test('routing cases cover every shipped entry', () => {
   const entries = fs.readdirSync(new URL('../skills/', import.meta.url), { withFileTypes: true })
     .filter(entry => entry.isDirectory()).map(entry => entry.name);
-  const targets = cases().filter(c => c.kind === 'routing').map(c => c.skill);
+  const targets = cases().filter(c => c.kind === 'routing' && c.skill !== 'none').map(c => c.skill);
   assert.deepEqual([...new Set(targets)].sort(), entries.sort());
 });
 
@@ -372,6 +372,21 @@ test('the ledger keeps only runs of the current case and skills, and a changed s
   record('10.0.0', [], { root });
   const next = JSON.parse(fs.readFileSync(path.join(root, 'evals/results/10.0.0.json'), 'utf8')).cases;
   assert.deepEqual([next['setup-register-check'].carried, next['copy-no-review'].status], ['9.9.9', 'NOTRUN']);
+});
+
+test('every shipped entry has a behavior case or a named protocol, and every requirement id is defined', () => {
+  const at = name => new URL(`../${name}`, import.meta.url);
+  const coverage = JSON.parse(fs.readFileSync(at('evals/coverage.json'), 'utf8'));
+  const behavior = new Set(cases().filter(c => c.kind === 'behavior').map(c => c.skill));
+  for (const name of fs.readdirSync(at('skills'))) {
+    assert.ok(behavior.has(name) !== Boolean(coverage[name]), `${name} needs a behavior case or one coverage.json entry, not both`);
+    if (coverage[name]) assert.ok(fs.existsSync(at(coverage[name].protocol)), `${name}: ${coverage[name].protocol}`);
+  }
+  const defined = fs.readFileSync(at('evals/requirements.md'), 'utf8') + fs.readFileSync(at('docs/quality-methods.md'), 'utf8');
+  for (const id of new Set(cases().flatMap(c => c.requirements))) assert.ok(new RegExp(`^\\| ${id}[ |]`, 'm').test(defined), `${id} has no definition`);
+  // A request that needs no skill is a routing answer too.
+  const none = cases().filter(c => c.kind === 'routing' && c.skill === 'none');
+  assert.ok(none.length >= 2 && none.every(c => c.checks.includes('no-route')));
 });
 
 test('only a case that allows delegation gets the host agent tool', t => {

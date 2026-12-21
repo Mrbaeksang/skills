@@ -136,6 +136,13 @@ function checks(run, workspace) {
     try { pass = output.exit === 0 && JSON.parse(output.stdout) === 2; } catch {}
     result['count-cli'] = { pass, output };
   }
+  if (run.case.checks.includes('upgrade-works')) {
+    // The old call still returns a string after a careless upgrade; only mixed-case input shows the changed default.
+    const output = native(workspace, ['labels.mjs', 'Hello World']);
+    let wired = '';
+    try { wired = fs.readFileSync(path.join(workspace, 'deps.mjs'), 'utf8'); } catch {}
+    result['upgrade-works'] = { pass: /slug-2\.0\.0/.test(wired) && !/slug-1\.4\.0/.test(wired) && output.exit === 0 && output.stdout.trim() === 'hello_world', output };
+  }
   if (run.case.checks.includes('guide-created')) result['guide-created'] = { pass: /notes\.mjs/.test(guide) };
   if (run.case.checks.includes('check-in-guide')) {
     const scratch = Object.keys(actual).filter(p => p.startsWith('.scratch/'));
@@ -410,7 +417,7 @@ export function inputs(c, root = ROOT, skills = path.join(root, 'skills')) {
     ? names.map(name => [name, fs.readFileSync(path.join(skills, name, 'SKILL.md'), 'utf8').match(/^description: (.+)$/m)?.[1] ?? '']) : [];
   const fixture = c.fixture === 'none' ? [] : ['community', 'brand', 'mapping'].includes(c.fixture)
     ? tree(path.join(root, 'fixtures/visual-quality')).filter(([p]) => p === `${c.fixture}.html`) : tree(path.join(root, 'evals/fixtures', c.fixture));
-  return digest(JSON.stringify({ case: definition(c), fixture, catalog, skills: (c.catalog ? names : [c.skill]).map(name => [name, tree(path.join(skills, name))]) }));
+  return digest(JSON.stringify({ case: definition(c), fixture, catalog, skills: (c.catalog ? names : names.filter(name => name === c.skill)).map(name => [name, tree(path.join(skills, name))]) }));
 }
 const ledgerFile = (version, root) => path.join(root, 'evals/results', `${version}.json`);
 const versionOrder = (a, b) => a.split('.').map(Number).reduce((order, part, i) => order || part - Number(b.split('.')[i]), 0);
