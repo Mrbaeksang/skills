@@ -1,0 +1,14 @@
+{
+  "present": {
+    "protocol": "evals/present.json",
+    "reason": "Slides are judged on real screens, controls and offline delivery in a manual protocol."
+  },
+  "visual-brief": {
+    "protocol": "evals/visual-brief.json",
+    "reason": "Reading documents are judged by a first-time reader protocol."
+  },
+  "premium-web": {
+    "protocol": "tests/premium-web.test.mjs",
+    "reason": "The template content is private to the owner and not in this repository; the test covers who may load it, and routing cases cover selection."
+  }
+}

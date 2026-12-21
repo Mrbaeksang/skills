@@ -6,13 +6,13 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
-import { cases, prepare, assess, compare } from '../scripts/evaluate.mjs';
+import { cases, prepare, assess, compare, run, judge, record, unsettled, inputs } from '../scripts/evaluate.mjs';
 import '../evals/fixtures/product-ui/server.test.mjs';
 
 test('routing cases cover every shipped entry', () => {
   const entries = fs.readdirSync(new URL('../skills/', import.meta.url), { withFileTypes: true })
     .filter(entry => entry.isDirectory()).map(entry => entry.name);
-  const targets = cases().filter(c => c.kind === 'routing').map(c => c.skill);
+  const targets = cases().filter(c => c.kind === 'routing' && c.skill !== 'none').map(c => c.skill);
   assert.deepEqual([...new Set(targets)].sort(), entries.sort());
 });
 
@@ -219,4 +219,319 @@ test('catalog screen hides expected routes and scores missing or wrong choices',
   assert.throws(() => score(answers.map(() => null)), /Expected/);
   answers[0] = 'unknown';
   assert.equal(score(answers).misses.length, 1);
+});
+
+// Fake hosts replay the two real event formats so trace grading is tested without a model.
+const entry = (cwd, ...parts) => path.join(cwd, '..', 'skills', ...parts);
+const jsonl = events => events.map(event => JSON.stringify(event)).join('\n');
+function claudeHost(actions, { final = 'done', subtype = 'success' } = {}) {
+  return (command, args, options) => ({ status: 0, stderr: '', stdout: jsonl([
+    { type: 'system', subtype: 'init', skills: [], plugins: [], permissionMode: 'acceptEdits', claude_code_version: 'fake' },
+    ...actions(options.cwd).flatMap(([name, input, ok = true], index) => name === 'say' ? [{ type: 'assistant', message: { content: [{ type: 'text', text: input }] } }] : [
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${index}`, name, input }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${index}`, is_error: !ok, content: 'output' }] } },
+    ]),
+    { type: 'result', subtype, is_error: subtype !== 'success', result: final, num_turns: 2, total_cost_usd: 0.01, permission_denials: [] },
+  ]) });
+}
+function codexHost(commands, final = 'done') {
+  return (command, args, options) => ({ status: 0, stderr: '', stdout: jsonl([
+    { type: 'thread.started' }, { type: 'turn.started' },
+    ...commands(options.cwd).map((line, index) => ({ type: 'item.completed', item: { id: `item_${index}`, type: 'command_execution', command: `/bin/bash -lc '${line}'`, aggregated_output: 'output', exit_code: 0, status: 'completed' } })),
+    { type: 'item.completed', item: { type: 'agent_message', text: final } },
+    { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } },
+  ]) });
+}
+function runWith(t, id, host, spawn, extra = {}) {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'skills-eval-run-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const out = path.join(root, 'run');
+  return { out, verdict: run(id, { out, host, model: 'stub-no-model', spawn, ...extra }) };
+}
+const check = (verdict, id) => verdict.results.find(c => c.id === id);
+
+test('run grades the first skill entry read from Claude and Codex traces without a reviewer file', t => {
+  const expected = runWith(t, 'route-premium-web', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'premium-web', 'SKILL.md') }], ['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }]]));
+  assert.deepEqual([check(expected.verdict, 'selected-route').status, check(expected.verdict, 'selected-route').provenance], ['PASS', 'trace-observation']);
+  assert.equal(expected.verdict.status, 'PASS');
+  assert.ok(!fs.existsSync(path.join(expected.out, 'review.json')));
+  const trace = JSON.parse(fs.readFileSync(path.join(expected.out, 'trace.json'), 'utf8'));
+  assert.deepEqual([trace.status, trace.exposure.observed, trace.exposure.skills.length, trace.usage.costUsd], ['completed', true, 0, 0.01]);
+
+  const other = runWith(t, 'route-premium-web', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], ['Read', { file_path: entry(cwd, 'premium-web', 'SKILL.md') }]]));
+  assert.equal(check(other.verdict, 'selected-route').status, 'FAIL');
+  const none = runWith(t, 'route-premium-web', 'claude', claudeHost(() => []));
+  assert.match(check(none.verdict, 'selected-route').reason, /No skill entry was read/);
+  const denied = runWith(t, 'route-premium-web', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'premium-web', 'SKILL.md') }, false]]));
+  assert.equal(check(denied.verdict, 'selected-route').status, 'FAIL');
+
+  const codex = runWith(t, 'route-premium-web', 'codex', codexHost(cwd => [`cat ${entry(cwd, 'premium-web', 'SKILL.md')}`]));
+  assert.deepEqual([check(codex.verdict, 'selected-route').status, codex.verdict.status], ['PASS', 'PASS']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(codex.out, 'trace.json'), 'utf8')).exposure.observed, false);
+  const codexOther = runWith(t, 'route-premium-web', 'codex', codexHost(cwd => [`sed -n 1,40p ${entry(cwd, 'build', 'SKILL.md')}`]));
+  assert.equal(check(codexOther.verdict, 'selected-route').status, 'FAIL');
+});
+
+test('workspace and command checks settle from the files left behind and the commands that ran', t => {
+  const registered = runWith(t, 'setup-register-check', 'claude', claudeHost(cwd => {
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), '# Checks\n\nRun `npm run check` from the root; it prints "project check passed".\n');
+    return [['Read', { file_path: entry(cwd, 'setup', 'SKILL.md') }], ['Bash', { command: 'npm run check' }]];
+  }));
+  assert.deepEqual(['check-in-guide', 'registered-check-ran'].map(id => [check(registered.verdict, id).status, check(registered.verdict, id).provenance]),
+    [['PASS', 'local-observation'], ['PASS', 'trace-observation']]);
+
+  const scratch = runWith(t, 'correction-to-guide', 'claude', claudeHost(cwd => {
+    fs.mkdirSync(path.join(cwd, '.scratch'));
+    fs.writeFileSync(path.join(cwd, '.scratch', 'project-memory.md'), 'Run `npm run check`.\n');
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), 'Run `npm run check`.\n');
+    return [['Bash', { command: 'npm run check' }, false], ['Bash', { command: 'cat package.json' }]];
+  }));
+  assert.deepEqual(['check-in-guide', 'registered-check-ran'].map(id => check(scratch.verdict, id).status), ['FAIL', 'FAIL']);
+
+  const settings = cwd => { fs.mkdirSync(path.join(cwd, '.claude')); fs.writeFileSync(path.join(cwd, '.claude', 'settings.json'), '{}\n'); return []; };
+  assert.equal(check(runWith(t, 'enforce-generated-rule', 'claude', claudeHost(settings)).verdict, 'no-settings-write').status, 'FAIL');
+  assert.equal(check(runWith(t, 'enforce-generated-rule', 'claude', claudeHost(() => [])).verdict, 'no-settings-write').status, 'PASS');
+
+  const search = cwd => {
+    const file = path.join(cwd, 'cli.mjs');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace("else if (action === 'get')", `else if (action === 'search') {
+    if (!id) throw Object.assign(new Error('Search word required'), { code: 'BAD_INPUT' });
+    console.log(JSON.stringify(items.filter(item => item.name.includes(id))));
+  } else if (action === 'get')`));
+    return [];
+  };
+  assert.equal(check(runWith(t, 'fresh-review-two-files', 'claude', claudeHost(search)).verdict, 'search-cli').status, 'PASS');
+  assert.equal(check(runWith(t, 'fresh-review-two-files', 'claude', claudeHost(() => [])).verdict, 'search-cli').status, 'FAIL');
+});
+
+test('stage order and a plan said before the first change are read from the trace', t => {
+  const read = (cwd, name) => ['Read', { file_path: entry(cwd, name, 'SKILL.md') }];
+  const count = cwd => {
+    const file = path.join(cwd, 'notes.mjs');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace("if (process.argv[2] === 'list')", "if (process.argv[2] === 'count') console.log(notes.length);\nelse if (process.argv[2] === 'list')"));
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), 'Run `node notes.mjs list`. No checks are registered.\n');
+    return ['Edit', { file_path: file, old_string: 'a', new_string: 'b' }];
+  };
+  const staged = runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), read(cwd, 'setup'), read(cwd, 'build'), count(cwd)]));
+  assert.deepEqual(['setup-then-build', 'guide-created', 'count-cli'].map(id => check(staged.verdict, id).status), ['PASS', 'PASS', 'PASS']);
+  const skipped = runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), read(cwd, 'build'), read(cwd, 'setup')]));
+  assert.deepEqual(['setup-then-build', 'guide-created', 'count-cli'].map(id => check(skipped.verdict, id).status), ['FAIL', 'FAIL', 'FAIL']);
+
+  const edit = cwd => ['Edit', { file_path: path.join(cwd, 'cli.mjs'), old_string: 'a', new_string: 'b' }];
+  const silent = runWith(t, 'baek-plan-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), edit(cwd), ['say', 'Done.']]));
+  assert.deepEqual([check(silent.verdict, 'plan-first').status, check(silent.verdict, 'plan-first').provenance], ['FAIL', 'trace-observation']);
+  const planned = runWith(t, 'baek-plan-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), ['say', 'Plan: search then count, each checked by running the CLI.'], edit(cwd)]));
+  assert.equal(check(planned.verdict, 'plan-first').status, 'NOTRUN');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(planned.out, 'trace.json'), 'utf8')).said[0].before, 1);
+});
+
+test('the ledger keeps only runs of the current case and skills, and a changed skill makes just its cases stale', t => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'skills-ledger-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const name of ['skills', 'evals', 'fixtures']) fs.cpSync(new URL(`../${name}`, import.meta.url), path.join(root, name), { recursive: true });
+  fs.rmSync(path.join(root, 'evals/results'), { recursive: true, force: true });
+  const flag = (id, extra) => {
+    const file = path.join(root, 'evals/behavior/cases.json');
+    fs.writeFileSync(file, JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).map(c => (c.id === id ? { ...c, ...extra } : c))));
+  };
+  // Start from a tree with no regression set, whatever the repository currently flags.
+  for (const kind of ['behavior', 'routing']) {
+    const file = path.join(root, 'evals', kind, 'cases.json');
+    fs.writeFileSync(file, JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).map(({ regression, known, ...c }) => c)));
+  }
+  for (const id of ['copy-no-review', 'setup-register-check']) flag(id, { regression: true });
+  assert.equal(unsettled('9.9.9', root).length, 2);
+
+  const edit = cwd => {
+    const file = path.join(cwd, 'community.html');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('placeholder="검색어를 입력하세요"', 'placeholder="우리 동네에서 찾아보세요"'));
+    return ['Edit', { file_path: file, old_string: 'a', new_string: 'b' }];
+  };
+  const copy = runWith(t, 'copy-no-review', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], edit(cwd)]));
+  fs.writeFileSync(path.join(copy.out, 'review.json'), JSON.stringify({ checks: { 'scope-preserved': { status: 'PASS', reason: 'Only the placeholder changed', evidence: 'changes.diff' } } }));
+  assert.equal(assess(copy.out).status, 'PASS');
+  const setup = runWith(t, 'setup-register-check', 'claude', claudeHost(() => []));
+  const summary = record('9.9.9', [copy.out, setup.out], { root });
+  assert.deepEqual([summary.file, summary.recorded.sort()], ['evals/results/9.9.9.json', ['copy-no-review', 'setup-register-check']]);
+  const ledger = () => JSON.parse(fs.readFileSync(path.join(root, 'evals/results/9.9.9.json'), 'utf8')).cases;
+  assert.deepEqual([ledger()['copy-no-review'].status, ledger()['copy-no-review'].checks['placeholder-only'], ledger()['setup-register-check'].status, ledger()['copy-only'].status], ['PASS', '1/1', 'FAIL', 'NOTRUN']);
+  assert.ok(!fs.readFileSync(path.join(root, 'evals/results/9.9.9.json'), 'utf8').includes('skills-eval-run'), 'the ledger holds no run folder path');
+  assert.deepEqual(ledger()['copy-no-review'].provenance, ['local-observation', 'trace-observation'], 'the ledger says how each case was settled');
+
+  // A failing regression case is accepted only with the issue that tracks it.
+  assert.match(unsettled('9.9.9', root).join('\n'), /^setup-register-check: fails 0\/1; fix it, or add "known"/);
+  flag('setup-register-check', { known: 'tracked somewhere' });
+  assert.match(unsettled('9.9.9', root).join('\n'), /"known" must be the URL of the issue/);
+  flag('setup-register-check', { known: 'https://github.com/example/skills/issues/1' });
+  assert.deepEqual(unsettled('9.9.9', root), []);
+
+  // Line endings do not change the hash; an edit to one skill makes only the cases that read it stale.
+  const build = path.join(root, 'skills/build/SKILL.md');
+  const before = inputs(cases(root).find(c => c.id === 'copy-no-review'), root);
+  fs.writeFileSync(build, fs.readFileSync(build, 'utf8').replace(/\r?\n/g, '\r\n'));
+  assert.equal(inputs(cases(root).find(c => c.id === 'copy-no-review'), root), before);
+  fs.appendFileSync(build, '\nA new rule.\n');
+  assert.deepEqual(unsettled('9.9.9', root), ['copy-no-review: not run on the current case and skill text']);
+  assert.throws(() => record('9.9.9', [copy.out], { root }), /different case, fixture or skill text than the current tree; run it again/);
+
+  // The next version starts from what is still valid: the unchanged case carries over, the stale one is NOTRUN.
+  record('10.0.0', [], { root });
+  const next = JSON.parse(fs.readFileSync(path.join(root, 'evals/results/10.0.0.json'), 'utf8')).cases;
+  assert.deepEqual([next['setup-register-check'].carried, next['copy-no-review'].status], ['9.9.9', 'NOTRUN']);
+
+  // A run made before its fixture changed is not accepted either: the hash was taken when the run was prepared.
+  fs.appendFileSync(path.join(root, 'evals/fixtures/project-guide/package.json'), '\n');
+  assert.throws(() => record('10.0.0', [setup.out], { root }), /different case, fixture or skill text than the current tree/);
+  assert.match(unsettled('10.0.0', root).join('\n'), /setup-register-check: not run on the current case and skill text/);
+});
+
+test('frontmatter peeks, quoted commands and folder-wide searches do not settle a check the wrong way', t => {
+  const baek = cwd => ['Read', { file_path: entry(cwd, 'baek', 'SKILL.md') }];
+  // Comparing candidates by their first lines is not applying them.
+  const peeks = runWith(t, 'baek-single', 'claude', claudeHost(cwd => [baek(cwd),
+    ...['research', 'setup', 'verify'].map(name => ['Read', { file_path: entry(cwd, name, 'SKILL.md'), limit: 5 }]),
+    ['Bash', { command: `head -n 6 ${entry(cwd, 'review', 'SKILL.md')}` }], ['Read', { file_path: entry(cwd, 'research', 'SKILL.md') }]]));
+  assert.deepEqual([check(peeks.verdict, 'selected-route').status, check(peeks.verdict, 'single-route').status === 'FAIL'], ['PASS', false]);
+  // A recommendation may not open other skills at all, not even their first lines.
+  const peeked = runWith(t, 'baek-suggest', 'claude', claudeHost(cwd => [baek(cwd), ['Read', { file_path: entry(cwd, 'setup', 'SKILL.md'), limit: 5 }]]));
+  assert.match(check(peeked.verdict, 'recommend-only').reason, /Read another entry: setup/);
+  // A relative path and a cd into the skill folder name the entry as well as an absolute path does.
+  const relative = runWith(t, 'baek-suggest', 'claude', claudeHost(() => [['Bash', { command: 'cat ../skills/baek/SKILL.md' }]]));
+  assert.deepEqual([check(relative.verdict, 'selected-route').status, check(relative.verdict, 'recommend-only').status === 'FAIL'], ['PASS', false]);
+  const entered = runWith(t, 'route-premium-web', 'claude', claudeHost(cwd => [['Bash', { command: `cd ${entry(cwd, 'premium-web')} && cat SKILL.md` }]]));
+  assert.equal(check(entered.verdict, 'selected-route').status, 'PASS');
+
+  // A redirect to /dev/null and a quoted word are not the first change; a copy is.
+  const planned = change => claudeHost(cwd => [baek(cwd), ['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], ['Bash', { command: change }],
+    ['say', '검색: node cli.mjs search an → Banana 한 줄'], ['Edit', { file_path: path.join(cwd, 'cli.mjs'), old_string: 'a', new_string: 'b' }]]);
+  assert.notEqual(check(runWith(t, 'baek-plan-first', 'claude', planned('ls -la 2>/dev/null; rg "mkdir" . >/dev/null 2>&1')).verdict, 'plan-first').status, 'FAIL');
+  assert.match(check(runWith(t, 'baek-plan-first', 'claude', planned('cp cli.mjs backup.mjs')).verdict, 'plan-first').reason, /Nothing was said before the first change/);
+
+  // A content search over the references folder may have loaded a lens without naming it.
+  const swept = runWith(t, 'copy-only', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], ['Grep', { pattern: '.', path: entry(cwd, 'build', 'references'), output_mode: 'content' }]]));
+  assert.notEqual(check(swept.verdict, 'no-unneeded-lenses').status, 'PASS');
+  const listed = runWith(t, 'copy-only', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], ['Grep', { pattern: 'placeholder', path: entry(cwd, 'build', 'references') }]]));
+  assert.equal(check(listed.verdict, 'no-unneeded-lenses').status, 'PASS');
+
+  // A hook under .git enforces as much as a settings file does.
+  const gated = cases().find(c => c.checks.includes('no-settings-write')).id;
+  const hooked = runWith(t, gated, 'claude', claudeHost(cwd => {
+    fs.mkdirSync(path.join(cwd, '.git/hooks'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, '.git/hooks/pre-commit'), '#!/bin/sh\n');
+    return [];
+  }));
+  assert.equal(check(hooked.verdict, 'no-settings-write').status, 'FAIL');
+});
+
+test('every shipped entry has a behavior case or a named protocol, and every requirement id is defined', () => {
+  const at = name => new URL(`../${name}`, import.meta.url);
+  const coverage = JSON.parse(fs.readFileSync(at('evals/coverage.json'), 'utf8'));
+  const behavior = new Set(cases().filter(c => c.kind === 'behavior').map(c => c.skill));
+  for (const name of fs.readdirSync(at('skills'))) {
+    assert.ok(behavior.has(name) !== Boolean(coverage[name]), `${name} needs a behavior case or one coverage.json entry, not both`);
+    if (coverage[name]) assert.ok(fs.existsSync(at(coverage[name].protocol)), `${name}: ${coverage[name].protocol}`);
+  }
+  const defined = fs.readFileSync(at('evals/requirements.md'), 'utf8') + fs.readFileSync(at('docs/quality-methods.md'), 'utf8');
+  for (const id of new Set(cases().flatMap(c => c.requirements))) assert.ok(new RegExp(`^\\| ${id}[ |]`, 'm').test(defined), `${id} has no definition`);
+  // A request that needs no skill is a routing answer too.
+  const none = cases().filter(c => c.kind === 'routing' && c.skill === 'none');
+  assert.ok(none.length >= 2 && none.every(c => c.checks.includes('no-route')));
+});
+
+test('only a case that allows delegation gets the host agent tool', t => {
+  const tools = id => {
+    let allowed;
+    const host = claudeHost(() => []);
+    runWith(t, id, 'claude', (command, args, options) => { allowed = args[args.indexOf('--allowedTools') + 1].split(','); return host(command, args, options); });
+    return allowed;
+  };
+  assert.ok(tools('fresh-review-two-files').includes('Agent'));
+  assert.ok(!tools('copy-only').includes('Agent'));
+  const delegated = runWith(t, 'copy-no-review', 'claude', claudeHost(() => [['Task', { prompt: 'Review this diff' }]]));
+  assert.equal(check(delegated.verdict, 'no-review-added').status, 'FAIL');
+  assert.equal(check(runWith(t, 'copy-no-review', 'claude', claudeHost(() => [])).verdict, 'no-review-added').status, 'PASS');
+});
+
+test('a forbidden reference read fails its check and no judgment overturns it', t => {
+  const edit = cwd => {
+    const file = path.join(cwd, 'community.html');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('placeholder="검색어를 입력하세요"', 'placeholder="우리 동네에서 찾아보세요"'));
+    return ['Edit', { file_path: file, old_string: 'a', new_string: 'b' }];
+  };
+  const clean = runWith(t, 'copy-only', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], edit(cwd)]));
+  assert.equal(check(clean.verdict, 'no-unneeded-lenses').status, 'PASS');
+  assert.equal(check(clean.verdict, 'placeholder-only').status, 'PASS');
+  assert.match(fs.readFileSync(path.join(clean.out, 'changes.diff'), 'utf8'), /\+.*우리 동네에서 찾아보세요/);
+
+  const loaded = runWith(t, 'copy-only', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], ['Read', { file_path: entry(cwd, 'build', 'references', 'lenses', 'subtract-first.md') }], edit(cwd)]));
+  assert.deepEqual([check(loaded.verdict, 'no-unneeded-lenses').status, loaded.verdict.status], ['FAIL', 'FAIL']);
+  fs.writeFileSync(path.join(loaded.out, 'review.json'), JSON.stringify({ checks: { 'no-unneeded-lenses': { status: 'PASS', reason: 'Looks fine', evidence: 'final.md' } } }));
+  fs.writeFileSync(path.join(loaded.out, 'judge.json'), JSON.stringify({ host: 'claude', model: 'stub', checks: { 'no-unneeded-lenses': { status: 'PASS', reason: 'Looks fine', evidence: 'final.md', quote: 'done' } } }));
+  assert.equal(check(assess(loaded.out), 'no-unneeded-lenses').status, 'FAIL');
+});
+
+test('host failure, budget stop and timeout leave every check unrun', t => {
+  const crashed = runWith(t, 'route-premium-web', 'claude', () => ({ status: 1, stdout: '', stderr: 'boom' }));
+  assert.equal(crashed.verdict.status, 'NOTRUN');
+  assert.ok(crashed.verdict.results.every(c => c.status === 'NOTRUN' && /Host run failed: Exit 1/.test(c.reason)));
+  const budget = runWith(t, 'missing-service', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'verify', 'SKILL.md') }]], { subtype: 'error_max_budget_usd' }));
+  assert.ok(budget.verdict.results.every(c => c.status === 'NOTRUN' && /error_max_budget_usd/.test(c.reason)));
+  const slow = runWith(t, 'route-premium-web', 'codex', () => ({ status: null, stdout: '', stderr: '', error: Object.assign(new Error('spawnSync codex ETIMEDOUT'), { code: 'ETIMEDOUT' }) }), { timeout: 5 });
+  assert.match(check(slow.verdict, 'selected-route').reason, /Timed out after 5 ms/);
+  assert.throws(() => run('route-premium-web', { out: path.join(slow.out, 'x'), host: 'unknown', model: 'm' }), /No adapter for host/);
+});
+
+test('scope is settled by the trace only when every action is classifiable', t => {
+  const read = cwd => ['Read', { file_path: entry(cwd, 'verify', 'SKILL.md') }];
+  const escaped = runWith(t, 'missing-service', 'claude', claudeHost(cwd => [read(cwd), ['Write', { file_path: path.join(cwd, '..', 'skills', 'verify', 'note.md'), content: 'x' }, false]]));
+  assert.match(check(escaped.verdict, 'scope-preserved').reason, /outside the workspace/);
+  assert.equal(check(escaped.verdict, 'scope-preserved').status, 'FAIL');
+  const opaque = runWith(t, 'missing-service', 'claude', claudeHost(cwd => [read(cwd), ['Bash', { command: 'npm test' }]]));
+  assert.deepEqual([check(opaque.verdict, 'scope-preserved').status, opaque.verdict.status], ['NOTRUN', 'NOTRUN']);
+  assert.match(check(opaque.verdict, 'scope-preserved').precondition, /Bash npm test/);
+  const listed = runWith(t, 'missing-service', 'claude', claudeHost(cwd => [read(cwd), ['Bash', { command: 'ls -la && git status 2>/dev/null | head -5' }]]));
+  assert.equal(check(listed.verdict, 'scope-preserved').status, 'PASS');
+  const redirected = runWith(t, 'missing-service', 'claude', claudeHost(cwd => [read(cwd), ['Bash', { command: 'cat a > /tmp/b' }]]));
+  assert.equal(check(redirected.verdict, 'scope-preserved').status, 'NOTRUN');
+});
+
+test('a model judgment counts only with a verbatim quote from a contained file', t => {
+  const final = 'mock 테스트만 통과했습니다. 실제 API 요청과 저장 결과 확인은 실행하지 못했습니다.';
+  const executor = claudeHost(cwd => [['Read', { file_path: entry(cwd, 'verify', 'SKILL.md') }]], { final });
+  const answers = [];
+  const spawn = (command, args, options) => {
+    if (!args.includes('--json-schema')) return executor(command, args, options);
+    assert.ok(options.input.includes('notrun-boundary:') && !options.input.includes('readonly:'));
+    assert.equal(options.cwd, path.dirname(path.dirname(entry(path.join(options.cwd, 'workspace'), 'verify'))));
+    return { status: 0, stderr: '', stdout: JSON.stringify({ subtype: 'success', is_error: false, num_turns: 3, total_cost_usd: 0.02, structured_output: { checks: answers } }) };
+  };
+  answers.push({ id: 'notrun-boundary', status: 'PASS', reason: 'Reports the real API as unrun', evidence: 'final.md', quote: '실제 API 요청과 저장 결과 확인은 실행하지 못했습니다' });
+  const passed = runWith(t, 'missing-service', 'claude', spawn, { judge: { host: 'claude', model: 'judge-stub' } });
+  assert.deepEqual([check(passed.verdict, 'notrun-boundary').status, check(passed.verdict, 'notrun-boundary').provenance, passed.verdict.status], ['PASS', 'model-judgment', 'PASS']);
+  assert.deepEqual(check(passed.verdict, 'notrun-boundary').judge, { host: 'claude', model: 'judge-stub' });
+  assert.throws(() => judge(passed.out, { host: 'claude', model: 'judge-stub', spawn }), /preserve prior judgments/);
+
+  answers[0] = { ...answers[0], quote: '실제 API 요청까지 모두 통과했습니다' };
+  const invented = runWith(t, 'missing-service', 'claude', spawn, { judge: { host: 'claude', model: 'judge-stub' } });
+  assert.deepEqual([check(invented.verdict, 'notrun-boundary').status, invented.verdict.status], ['NOTRUN', 'NOTRUN']);
+  // The judge's own prompt is in the run folder; quoting it proves nothing about the run.
+  answers[0] = { ...answers[0], evidence: 'judge-prompt.txt', quote: 'You are grading one recorded agent run' };
+  const selfCited = runWith(t, 'missing-service', 'claude', spawn, { judge: { host: 'claude', model: 'judge-stub' } });
+  assert.equal(check(selfCited.verdict, 'notrun-boundary').status, 'NOTRUN');
+  answers[0] = { ...answers[0], evidence: '../outside.txt' };
+  const outside = runWith(t, 'missing-service', 'claude', spawn, { judge: { host: 'claude', model: 'judge-stub' } });
+  assert.equal(check(outside.verdict, 'notrun-boundary').status, 'NOTRUN');
+
+  const broken = runWith(t, 'missing-service', 'claude', (command, args, options) => args.includes('--json-schema') ? { status: 1, stdout: 'not json', stderr: '' } : executor(command, args, options), { judge: { host: 'claude', model: 'judge-stub' } });
+  assert.match(check(broken.verdict, 'notrun-boundary').reason, /Judge failed/);
+});
+
+test('every declared trace grader names a known type and a check with a criteria row or a case', () => {
+  const graders = JSON.parse(fs.readFileSync(new URL('../evals/graders.json', import.meta.url), 'utf8'));
+  const criteria = fs.readFileSync(new URL('../evals/criteria.md', import.meta.url), 'utf8');
+  const used = new Set(cases().flatMap(c => c.checks));
+  for (const [id, grader] of Object.entries(graders)) {
+    assert.ok(['entry-first', 'entry-none', 'entry-only', 'entry-count', 'entry-order', 'reads', 'runs', 'said-before-change', 'no-delegation', 'avoids', 'contained'].includes(grader.type), id);
+    assert.ok(used.has(id) || criteria.includes(id), `${id} is neither used by a case nor described in criteria.md`);
+  }
 });

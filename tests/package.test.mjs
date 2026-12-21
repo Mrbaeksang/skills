@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { files, validateSkill, referenceDepths, MAX_REFERENCE_DEPTH } from '../scripts/package.mjs';
+import { files, validateSkill, referenceDepths, MAX_REFERENCE_DEPTH, MAX_CONTRACT_CHARS } from '../scripts/package.mjs';
 import { checkRelease } from '../scripts/check-release.mjs';
 import { execFileSync } from 'node:child_process';
 
@@ -28,7 +28,7 @@ test('release check permits docs, requires a version increase for shipped change
   const base = git('rev-parse', 'HEAD');
   fs.writeFileSync(path.join(source, 'README.md'), 'Documentation only');
   assert.equal(checkRelease(base, source), 'No shipped content changes');
-  fs.appendFileSync(path.join(source, 'common/execution-contract.md'), '\nChanged contract.\n');
+  fs.appendFileSync(path.join(source, 'common/tracker-state.md'), '\nChanged contract.\n');
   assert.equal(cli('sync', source).status, 0);
   assert.throws(() => checkRelease(base, source), /bump both adapter versions/);
   const setVersion = (host, version) => {
@@ -45,6 +45,14 @@ test('release check permits docs, requires a version increase for shipped change
   for (const host of ['claude', 'codex']) setVersion(host, '0.0.1');
   assert.equal(cli('sync', source).status, 0);
   assert.throws(() => checkRelease(base, source), /bump both adapter versions/);
+
+  // A regression case must be settled in the ledger of the version being released.
+  for (const host of ['claude', 'codex']) setVersion(host, '1.0.0');
+  assert.equal(cli('sync', source).status, 0);
+  const regression = { id: 'guard', requirements: ['R-1'], skill: 'build', fixture: 'none', request: 'Do it.', checks: [], forbiddenEffects: [], regression: true };
+  fs.mkdirSync(path.join(source, 'evals/behavior'), { recursive: true });
+  fs.writeFileSync(path.join(source, 'evals/behavior/cases.json'), JSON.stringify([regression]));
+  assert.throws(() => checkRelease(base, source), /evals\/results\/1\.0\.0\.json does not settle[\s\S]*guard: not run[\s\S]*evaluate\.mjs run <case>[\s\S]*evaluate\.mjs record 1\.0\.0/);
 });
 test('standalone source contains all shared references and check detects drift', t => {
   const source = fixture(t);
@@ -222,4 +230,46 @@ test('reference depth stays bounded and the UI quality bar sits one link from UI
   for (const name of ['build', 'polish', 'review', 'spec', 'shape', 'ticket', 'improve']) {
     assert.equal(referenceDepths(path.join(root, 'skills', name)).get('references/workflows/ui-quality-bar.md'), 1, name);
   }
+});
+
+test('an edited generated copy is reported with the source to edit', t => {
+  const source = fixture(t);
+  assert.equal(cli('sync', source).status, 0);
+  const mirror = path.join(source, 'skills/build/references/execution-contract.md');
+  fs.appendFileSync(mirror, '\nEdited the copy.\n');
+  assert.match(cli('check', source).stderr, /execution-contract\.md; it is a copy of common\/execution-contract\.md: edit that source, then run npm run sync/);
+  assert.equal(cli('sync', source).status, 0);
+  fs.appendFileSync(path.join(source, 'plugins/skills/skills/build/SKILL.md'), '\nEdited the bundle.\n');
+  assert.match(cli('check', source).stderr, /it is a copy of skills\/build\/SKILL\.md: edit that source/);
+  assert.equal(cli('sync', source).status, 0);
+  fs.appendFileSync(path.join(source, 'plugins/skills/skills/build/references/workflows/verify.md'), '\nEdited the bundle.\n');
+  assert.match(cli('check', source).stderr, /it is a copy of common\/workflows\/verify\.md: edit that source/);
+});
+
+test('.ignore hides every generated copy from default searches and nothing else', () => {
+  const listed = fs.readFileSync(path.join(root, '.ignore'), 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+  const shared = fs.readdirSync(path.join(root, 'common'), { withFileTypes: true }).map(entry => `**/references/${entry.name}${entry.isDirectory() ? '/' : ''}`);
+  // Patterns anchored at the root stop applying when a search names two folders (rg X skills common), so each one starts with **/.
+  assert.deepEqual(listed.sort(), ['**/plugins/skills/', ...shared].sort(), 'List **/plugins/skills/ and each common/ entry as **/references/<name> once in .ignore');
+  for (const skill of fs.readdirSync(path.join(root, 'skills'))) {
+    for (const [file, data] of files(path.join(root, 'skills', skill, 'references'))) {
+      if (!fs.existsSync(path.join(root, 'common', file.split('/')[0]))) continue;
+      assert.ok(fs.existsSync(path.join(root, 'common', file)) && data.equals(fs.readFileSync(path.join(root, 'common', file))),
+        `skills/${skill}/references/${file} is hidden from search but is not a copy of common/${file}; move it or rename it`);
+    }
+  }
+});
+
+test('the shared contract stays within its size budget and the error says where conditional detail goes', t => {
+  const source = fixture(t);
+  assert.equal(cli('sync', source).status, 0);
+  assert.equal(cli('check', source).status, 0);
+  const contract = path.join(source, 'common/execution-contract.md');
+  const size = fs.readFileSync(contract, 'utf8').replace(/\r\n/g, '\n').length;
+  assert.ok(size <= MAX_CONTRACT_CHARS && MAX_CONTRACT_CHARS <= 4500, 'Shrink the contract before lowering the budget; do not raise it');
+  fs.appendFileSync(contract, `\n- ${'조건이 있는 세부. '.repeat(Math.ceil((MAX_CONTRACT_CHARS - size) / 10) + 1)}\n`);
+  assert.equal(cli('sync', source).status, 0);
+  const result = cli('check', source);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /execution-contract\.md has \d+ characters, above \d+: keep only rules every task needs there and move detail that applies under a condition into a document linked from its signal table/);
 });

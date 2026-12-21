@@ -8,7 +8,9 @@
 
 배포 내용(`skills/`, `common/`, `adapters/`, `plugins/skills/`, marketplace)을 바꾸면 두 `adapters/*/plugin.json`의 version을 함께 올리고 CHANGELOG.md를 갱신합니다. 기능 추가는 minor, 호환되는 수정은 patch를 올립니다. 문서·제작 도구만 바꾸는 경우 버전 증가는 필요 없습니다.
 
-`npm run sync` 후 `npm run check:release -- <변경 전 commit>`과 아래 검증을 수행합니다. CI는 PR의 base 또는 main push 이전 commit과 비교해 배포 내용이 바뀌었는데 버전이 같거나 낮으면 실패합니다. 작업 브랜치의 중간 push에는 별도 릴리스 증가를 요구하지 않고 PR 전체를 검사합니다. 생성된 배포본도 함께 커밋합니다. 공개 권한이 있는 릴리스는 검증된 변경을 main에 반영하고 같은 commit에 `v<version>` tag와 GitHub Release를 만듭니다. tag와 Release만 만들고 main을 갱신하지 않으면 기본 marketplace 사용자는 새 파일을 받지 못합니다.
+스킬 문서가 바뀌면 그 스킬을 읽는 회귀 사례를 다시 실행해 `evals/results/<version>.json`에 기록합니다. 실행과 기록 방법, 회귀 세트와 알려진 실패의 표시는 [평가 절차의 릴리스 기록](../evals/README.md#릴리스-기록)에 있습니다. 모델 실행은 유지보수자 환경에서만 하고 CI는 기록만 검사합니다.
+
+`npm run sync` 후 `npm run check:release -- <변경 전 commit>`과 아래 검증을 수행합니다. 이 검사는 버전 증가와 함께 회귀 사례가 현재 내용으로 기록됐는지도 봅니다. CI는 PR의 base 또는 main push 이전 commit과 비교해 배포 내용이 바뀌었는데 버전이 같거나 낮으면 실패합니다. 작업 브랜치의 중간 push에는 별도 릴리스 증가를 요구하지 않고 PR 전체를 검사합니다. 생성된 배포본도 함께 커밋합니다. 공개 권한이 있는 릴리스는 검증된 변경을 main에 반영하고 같은 commit에 `v<version>` tag와 GitHub Release를 만듭니다. tag와 Release만 만들고 main을 갱신하지 않으면 기본 marketplace 사용자는 새 파일을 받지 못합니다.
 
 GitHub가 기본 macOS 실행기를 배정하지 못해 검사가 시작되기 전에 취소되면, 유지보수자는 저장소 Actions 변수 `PACKAGE_MACOS_INTEL=true`를 설정하고 새 실행에서 같은 검사를 macOS Intel로 진행할 수 있습니다. 사용한 실행기 이름이 작업에 표시됩니다. 배포 확인 후 변수를 삭제하면 다음 실행은 기본 Apple Silicon으로 돌아갑니다. 테스트 자체가 실패한 경우에는 실패한 환경에서 원인을 확인합니다.
 
@@ -30,6 +32,8 @@ npm run smoke:install
 참조를 제거하면 기존 생성물과 원본의 bytes가 같은 미사용 복사본만 정리합니다. 수정된 복사본·알 수 없는 파일은 보존하고 실패하므로 원본과 비교해 수동 판단합니다. 생성물을 커밋해 직접 복사 설치에서도 참조가 빠지지 않게 합니다. `plugins/skills/`는 native plugin 배포본입니다. check는 참조 closure·원본/배포본 drift와 버전 일치를 검사합니다. 저장된 참조 수와 실제 읽는 context 양은 다르므로 성능 효과를 토큰 실측 없이 주장하지 않습니다.
 
 check는 스킬별 최대 참조 깊이를 출력하고 `MAX_REFERENCE_DEPTH`(현재 5)를 넘으면 실패합니다. 결정적인 기준은 SKILL.md에서 한 단계 안에 두고, 새 참조는 깊이를 늘리지 않는 위치에 연결합니다. 상한은 깊이를 줄인 뒤에만 낮춥니다.
+
+check는 `common/execution-contract.md`의 글자 수가 `MAX_CONTRACT_CHARS`를 넘어도 실패합니다. 거의 모든 진입점이 읽는 문서이므로 모든 작업에 적용되는 규칙과 신호 표만 두고, 조건이 있을 때만 필요한 세부는 표에서 연결한 `common/lenses/` 문서에 둡니다. 규칙을 더하려고 상한을 올리지 않으며, 본문을 줄인 뒤에만 낮춥니다.
 
 sync 결과를 diff로 검토하고 필요한 변경만 커밋합니다. 사용자 설치 경로를 생성물 목적지로 사용하지 않습니다. 과거 Python fixture와 연구 기록은 당시 실행 증거이며 현재 제작 도구의 의존성이 아닙니다.
 

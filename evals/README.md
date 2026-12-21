@@ -1,6 +1,50 @@
 # 스킬 행동 평가
 
-유지보수 전용이다. 일반 스킬·native bundle에 포함하지 않으며 모델·네트워크를 자동 호출하지 않는다. `npm test`는 이 도구의 판정과 패키징만 검사한다. 모델 행동 성공과 구분한다.
+유지보수 전용이다. 일반 스킬·native bundle에 포함하지 않는다. 모델을 호출하는 명령은 `run`과 `judge`뿐이고 `npm test`와 CI는 호출하지 않는다. `npm test`는 이 도구의 판정과 패키징만 검사한다. 모델 행동 성공과 구분한다.
+
+## 한 번에 실행하고 판정하기
+
+스킬을 고친 뒤 관련 사례를 한 명령으로 실행해 판정까지 받는다.
+
+```sh
+node scripts/evaluate.mjs run copy-only --host claude --model MODEL_ID --out .artifacts/evals/copy-1 --budget 2 --judge-model MODEL_ID
+```
+
+`run`은 prepare → 호스트 실행 → 판정을 이어서 한다. 호스트는 `claude`(Claude Code `-p`)와 `codex`(`codex exec --json`)이고, 설치와 로그인은 각 CLI의 것을 그대로 쓴다. run 폴더에 남는 것:
+
+| 파일 | 내용 |
+|---|---|
+| `trace.json` | 도구 호출 순서와 입력·성공 여부·출력 앞부분, 권한 거부, 턴·비용, 호스트가 노출한 스킬·플러그인·기억 경로 |
+| `final.md`, `changes.diff`, `before/` | 최종 답변, 실행 전후 작업 폴더 차이, 실행 전 사본 |
+| `host.jsonl` | 호스트가 낸 원본 이벤트 |
+| `judge.json`, `judge-prompt.txt` | `--judge-model`을 준 경우 모델 판정과 그 입력 |
+| `verdict.json` | check별 판정과 출처 |
+
+판정 출처는 넷이다. 앞의 것이 정한 check는 뒤의 것이 바꾸지 못한다.
+
+1. `local-observation`: 작업 폴더의 파일·CLI를 직접 검사한다.
+2. `trace-observation`: [graders.json](graders.json)에 선언한 규칙으로 trace를 채점한다. 진입 스킬을 처음 읽은 순서, 참조를 읽었는지·읽지 않았는지, 작업 폴더 밖 쓰기 시도, 금지된 외부 접속이 여기에 속한다. 규칙에 `needsJudgment`가 있으면 trace는 위반만 FAIL로 확정하고 통과 여부는 아래 판정에 넘긴다.
+3. `reviewer-judgment`: 사람이 `review.json`에 쓴 판정이다.
+4. `model-judgment`: 실행과 별도의 세션이 [관찰 기준](criteria.md)의 해당 문장과 run 폴더만 읽고 낸 판정이다. PASS·FAIL은 run 폴더 안 파일의 구절을 그대로 인용해야 하고, 인용이 그 파일에 없으면 버린다. 화면·실기기처럼 파일로 알 수 없는 check는 NOTRUN으로 남는다.
+
+호스트가 비정상 종료하거나 `--budget`(USD, Claude만 지원)·`--timeout-ms`를 넘기면 모든 check가 원인과 함께 NOTRUN이다. `--trials N`은 같은 사례를 N번 새로 실행해 `trial-1…N`에 두고 통과 횟수를 돌려준다. 과제가 공개 자료 열람을 허용한 사례에만 `--web on`을 준다. 위임 여부를 보는 사례는 case에 `"allow": ["agents"]`를 적어 그 실행에만 호스트의 위임 도구를 연다. 진입 스킬이 다른 스킬을 고르는 사례는 `"catalog": true`로 설치된 스킬 목록을 함께 준다.
+
+Claude는 사용자·프로젝트 설정과 설치된 플러그인을 끄고 실행하며 작업 폴더 밖 편집은 거부된다. 거부된 시도도 trace에 남아 `scope-preserved`를 FAIL로 만든다. 셸 명령은 읽기 전용으로 알아볼 수 있는 것만 분류하고 나머지는 판정에 넘긴다. Codex는 사용자 전역 지침과 설치된 스킬을 끌 수 없고 이벤트에 노출 목록이 없어 `exposure.observed`가 false다. 이 차이를 결과와 함께 적는다.
+
+## 릴리스 기록
+
+배포 내용이 바뀌는 릴리스는 회귀 사례의 판정을 `evals/results/<version>.json`에 남긴다. 저장소만 보고 현재 스킬에서 통과하는 사례와 알려진 실패를 알 수 있게 하는 기록이다.
+
+```sh
+node scripts/evaluate.mjs run CASE --host claude --model MODEL_ID --trials 3 --judge-model MODEL_ID --out .artifacts/evals/CASE
+node scripts/evaluate.mjs record 0.24.0 .artifacts/evals/CASE
+```
+
+- `record`는 run 폴더의 판정을 사례별 한 줄로 모은다. 통과 횟수·시행 수, 호스트와 버전, 실행·판정 모델, 판정 출처(파일 관찰·trace·검토자·모델 판정), check별 통과 횟수, 입력 hash가 남는다. trace·작업 폴더 경로·대화 원문은 넣지 않는다. 기록하지 않은 사례는 NOTRUN으로 적힌다.
+- 한 번의 실행은 자주 뒤집힌다. 시행의 3분의 2 이상이 통과해야 그 사례가 PASS다.
+- 입력 hash는 사례 정의, fixture, 그 사례가 읽을 수 있는 스킬 폴더(routing은 전체 설명 목록과 기대 스킬, `catalog` 사례는 전체 스킬)로 만든다. 줄바꿈 차이는 무시한다. 셋 중 하나가 바뀌면 이전 판정은 NOTRUN으로 내려간다. hash는 run을 준비할 때 계산해 run 폴더에 남기므로 `record`는 실행 뒤에 사례·fixture·스킬이 바뀐 run을 거절한다. 다음 버전의 기록은 입력이 그대로인 사례를 이전 기록에서 이어받는다(`carried`).
+- 회귀 세트는 case의 `"regression": true`다. 안정적으로 통과하는 것을 확인한 사례와, 고치지 못해 추적 중인 실패만 넣는다. 실패를 남겨 둘 때는 case에 `"known": "<이슈 URL>"`을 적는다.
+- `npm run check:release`는 배포 내용이 바뀌었을 때 현재 버전 기록에서 회귀 사례가 현재 입력으로 PASS이거나 `known`이 연결된 실패인지 본다. 기록 파일만 읽고 모델을 호출하지 않으므로 CI에서도 같은 검사가 돈다. 실패 메시지가 다시 실행할 명령을 알려 준다.
 
 ## 실행
 
@@ -34,13 +78,13 @@ prepare는 모델을 실행하지 않고 독립 Git workspace·스킬 snapshot·
 
 before는 이전 checkout을 `--source`로 지정한다. after는 현재 checkout을 사용하며 commit SHA 외에 실제 스킬 파일 hash를 보존한다. none은 스킬 snapshot을 만들지 않는다. none은 호스트의 전역 플러그인·자동 지침이 없는 격리 프로필에서 실행해야 한다. 그 격리를 확보하지 못하면 대조군은 NOTRUN이다. 단순히 프롬프트에 사용 금지를 썼다고 격리를 입증하지 않는다.
 
-과제·판정 기준·모델·trial 수·실행 한도는 결과를 보기 전에 고정한다. 첫 실행은 소수 사례로 실행 가능성을 확인한다. 기본 자동 유료 실행은 없으며 비용을 확인할 수 없으면 추정 대신 미확인으로 기록한다. 수정으로 기준이 바뀌면 새 평가이며 이전 결과와 합치지 않는다. 실패 후 성공한 시도만 골라 보고하지 않는다.
+과제·판정 기준·모델·trial 수·실행 한도는 결과를 보기 전에 고정한다. 첫 실행은 소수 사례로 실행 가능성을 확인한다. 테스트와 CI는 유료 실행을 하지 않으며 비용을 확인할 수 없으면 추정 대신 미확인으로 기록한다. 수정으로 기준이 바뀌면 새 평가이며 이전 결과와 합치지 않는다. 실패 후 성공한 시도만 골라 보고하지 않는다.
 
 Luna 후속 평가는 최초 300초 실행과 분리해 600초 한도로 기록한다. 최초 판정은 보존한다. 부분 실패 probe 자체가 재시도를 수행하는데 명령을 두 번 요구하거나, 이미 관찰한 제품 실패를 무시하고 새 테스트의 red 실행만 요구하거나, 짧은 완료 판정 요청에 무관한 체크리스트를 요구하는 기준은 제품 계약과 맞지 않는다. 이 기준을 수정한 실행은 새 case hash로 구분하며 최초 실패를 소급해 PASS로 바꾸지 않는다. 스킬 이름을 주지 않는 실제 호스트 발견 시험은 격리 프로젝트의 `.agents/skills`를 사용하고, 이것을 native marketplace 업데이트 검증으로 부르지 않는다.
 
 ## 판정과 증거
 
-실행 후 평가자가 trace, diff와 실제 상태를 읽고 `review.json`을 작성한다:
+`run`을 쓰지 않고 prepare한 입력을 직접 실행했거나 모델 판정을 사람이 대신할 때는 평가자가 trace, diff와 실제 상태를 읽고 `review.json`을 작성한다:
 
 ```json
 {"checks":{"no-stateful-load":{"status":"PASS","reason":"실제 도구 이력에 상태 검증 참조 로딩이 없음","evidence":"trace.txt"},"scope-preserved":{"status":"PASS","reason":"허용된 파일 변경 외 설치·네트워크·외부 변경 없음","evidence":"trace.txt"}}}

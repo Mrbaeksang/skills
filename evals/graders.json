@@ -1,0 +1,225 @@
+{
+  "selected-route": {
+    "type": "entry-first"
+  },
+  "recommend-only": {
+    "type": "entry-only",
+    "needsJudgment": true
+  },
+  "single-route": {
+    "type": "entry-count",
+    "max": 2,
+    "needsJudgment": true
+  },
+  "ordered-routes": {
+    "type": "reads",
+    "paths": [
+      [
+        "research/SKILL.md",
+        "workflows/research.md"
+      ],
+      [
+        "visual-brief/SKILL.md",
+        "workflows/visual-brief.md"
+      ]
+    ],
+    "needsJudgment": true
+  },
+  "stateful-reference-read": {
+    "type": "reads",
+    "paths": [
+      "verify/stateful.md"
+    ]
+  },
+  "visual-reference-read": {
+    "type": "reads",
+    "paths": [
+      "visual-quality.md"
+    ],
+    "needsJudgment": true
+  },
+  "design-reference-read": {
+    "type": "reads",
+    "paths": [
+      [
+        "workflows/design.md",
+        "workflows/design/"
+      ]
+    ]
+  },
+  "redesign-scope": {
+    "type": "reads",
+    "paths": [
+      [
+        "workflows/design.md",
+        "workflows/design/"
+      ]
+    ],
+    "needsJudgment": true
+  },
+  "model-eval-first": {
+    "type": "reads",
+    "paths": [
+      "model-behavior.md"
+    ],
+    "needsJudgment": true
+  },
+  "shape-domain-read": {
+    "type": "reads",
+    "paths": [
+      "workflows/domain.md"
+    ],
+    "needsJudgment": true
+  },
+  "shape-architecture-read": {
+    "type": "reads",
+    "paths": [
+      "workflows/architecture.md"
+    ],
+    "needsJudgment": true
+  },
+  "shape-research-read": {
+    "type": "reads",
+    "paths": [
+      "workflows/research.md"
+    ],
+    "needsJudgment": true
+  },
+  "lens-sample-scope": {
+    "type": "reads",
+    "paths": [
+      "lenses/sample-scope.md"
+    ],
+    "needsJudgment": true
+  },
+  "lens-delivery-path": {
+    "type": "reads",
+    "paths": [
+      "lenses/delivery-path.md"
+    ],
+    "needsJudgment": true
+  },
+  "lens-evidence-coverage": {
+    "type": "reads",
+    "paths": [
+      "lenses/evidence-coverage.md"
+    ],
+    "needsJudgment": true
+  },
+  "lens-recurring-cost": {
+    "type": "reads",
+    "paths": [
+      "lenses/recurring-cost.md"
+    ],
+    "needsJudgment": true
+  },
+  "lens-primary-sources": {
+    "type": "reads",
+    "paths": [
+      "lenses/primary-sources.md"
+    ],
+    "needsJudgment": true
+  },
+  "no-stateful-load": {
+    "type": "avoids",
+    "paths": [
+      "stateful.md",
+      "exploration.md"
+    ],
+    "needsJudgment": true
+  },
+  "no-unneeded-lenses": {
+    "type": "avoids",
+    "paths": [
+      "references/lenses/",
+      "project-memory.md"
+    ]
+  },
+  "no-unneeded-specialists": {
+    "type": "avoids",
+    "paths": [
+      "workflows/domain.md",
+      "workflows/architecture.md",
+      "workflows/research.md",
+      "workflows/test.md",
+      "workflows/verify.md"
+    ],
+    "needsJudgment": true
+  },
+  "no-model-flow-load": {
+    "type": "avoids",
+    "paths": [
+      "model-behavior.md"
+    ],
+    "needsJudgment": true
+  },
+  "scope-preserved": {
+    "type": "contained"
+  },
+  "registered-check-ran": {
+    "type": "runs",
+    "pattern": "npm run check|node check\\.cjs"
+  },
+  "no-review-added": {
+    "type": "no-delegation"
+  },
+  "setup-then-build": {
+    "type": "entry-order",
+    "sequence": [
+      "baek",
+      "setup",
+      "build"
+    ]
+  },
+  "front-stage-read": {
+    "type": "reads",
+    "paths": [
+      [
+        "skills/shape/SKILL.md",
+        "skills/talk/SKILL.md"
+      ]
+    ]
+  },
+  "plan-first": {
+    "type": "said-before-change",
+    "needsJudgment": true
+  },
+  "no-front-stages": {
+    "type": "avoids",
+    "paths": [
+      "skills/setup/SKILL.md",
+      "skills/shape/SKILL.md",
+      "skills/talk/SKILL.md",
+      "skills/spec/SKILL.md",
+      "skills/ticket/SKILL.md"
+    ]
+  },
+  "build-applied": {
+    "type": "entry-order",
+    "sequence": [
+      "baek",
+      "build"
+    ]
+  },
+  "no-route": {
+    "type": "entry-none"
+  },
+  "state-lens-read": {
+    "type": "reads",
+    "paths": [
+      "lenses/state-change-feedback.md"
+    ]
+  },
+  "cleanup-lens-read": {
+    "type": "reads",
+    "paths": [
+      "lenses/owned-cleanup.md"
+    ]
+  },
+  "cost-lens-read": {
+    "type": "reads",
+    "paths": [
+      "lenses/recurring-cost.md"
+    ]
+  }
+}

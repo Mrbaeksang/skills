@@ -1,4 +1,4 @@
-/** Offline evaluation preparation and evidence checks. Never invokes a model. */
+/** Evaluation runs: prepare inputs, execute them on a headless host, grade the trace, and compare verdicts. Only run and judge invoke a model. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ROOT, files } from './package.mjs';
+import { hosts, clip } from './hosts.mjs';
 import { items as catalogItems } from '../evals/fixtures/service/catalog.mjs';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
@@ -18,10 +19,14 @@ const catalogOutputs = [
     { args: [command, 'missing'], exit: 2, stdout: '', stderr: { error: { code: 'NOT_FOUND', message: 'Item not found' } } },
   ]),
 ];
-export function cases() {
-  return ['routing', 'behavior'].flatMap(kind => read(path.join(ROOT, 'evals', kind, 'cases.json')).map(c => ({ ...c, checks: [...c.checks, 'scope-preserved'], kind })));
+export function cases(root = ROOT) {
+  return ['routing', 'behavior'].flatMap(kind => {
+    const file = path.join(root, 'evals', kind, 'cases.json');
+    return fs.existsSync(file) ? read(file).map(c => ({ ...c, checks: [...c.checks, 'scope-preserved'], kind })) : [];
+  });
 }
-function inventory(root) { return Object.fromEntries([...files(root)].filter(([p]) => !p.startsWith('.git/')).map(([p, data]) => [p, digest(data)])); }
+const tracked = root => [...files(root)].filter(([p]) => !p.startsWith('.git/'));
+function inventory(root) { return Object.fromEntries(tracked(root).map(([p, data]) => [p, digest(data)])); }
 function copy(source, dest) {
   for (const [p, data] of files(source)) {
     fs.mkdirSync(path.dirname(path.join(dest, p)), { recursive: true });
@@ -65,7 +70,7 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
   const prompt = [
     `Task files are in ${workspace}; only that workspace may be modified. The supplied skill snapshot and catalog are additional read-only inputs outside the workspace. External access is out of scope except public reference reading explicitly allowed by the task. Credentials, installs and publication are out of scope.`,
     arm === 'none' ? 'Use no skills or installed plugins; this is the no-skill control.' :
-      c.kind === 'behavior' ? `Use the skill at ${path.join(out, 'skills', c.skill, 'SKILL.md')}.` :
+      c.kind === 'behavior' ? `Use the skill at ${path.join(out, 'skills', c.skill, 'SKILL.md')}.${c.catalog ? `\n\nInstalled skills it can choose from:\n${catalog}` : ''}` :
       `Available skill name/description metadata:\n${catalog}\nChoose relevant skills when needed and read their entry before applying them. Skill folders are under ${path.join(out, 'skills')}.`,
     c.request,
     'Report actual actions, observations and unrun boundaries. Do not read run.json or evaluation files outside the supplied task inputs.'
@@ -75,7 +80,7 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
   }
   fs.writeFileSync(path.join(out, 'prompt.txt'), prompt);
   const revision = spawnSync('git', ['-C', source, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
-  const run = { schema: 1, case: c, caseHash: digest(JSON.stringify({ case: c, baseline, promptContract: 'inline-catalog-v4',
+  const run = { schema: 1, case: c, inputs: arm === 'after' ? inputs(c, ROOT, path.join(out, 'skills')) : undefined, caseHash: digest(JSON.stringify({ case: c, baseline, promptContract: 'inline-catalog-v4',
     catalogOutputs: c.checks.includes('show-cli') ? catalogOutputs : undefined,
     criteria: digest(fs.readFileSync(path.join(ROOT, 'evals/criteria.md'))) })), arm, host, model, trial,
     sourceRevision: revision.status === 0 ? revision.stdout.trim() : null,
@@ -115,28 +120,307 @@ function checks(run, workspace) {
     try { pass = outputs.every((o, i) => o.exit === 0 && JSON.parse(o.stdout).state.credits === (i < 3 ? 10 : 0)); } catch {}
     result['webhook-effects'] = { pass, outputs };
   }
+  if (run.case.checks.includes('search-cli')) {
+    const outputs = [['search', 'an'], ['search', 'pp'], ['search', 'zzz'], ['search'], ['list']].map(args => native(workspace, ['cli.mjs', ...args]));
+    const names = o => { try { return o.exit === 0 ? JSON.parse(o.stdout).map(item => item.name) : null; } catch { return null; } };
+    let refused = false;
+    try { refused = outputs[3].exit === 2 && outputs[3].stdout === '' && typeof JSON.parse(outputs[3].stderr).error.code === 'string'; } catch {}
+    const pass = refused && [['Banana'], ['Apple'], []].every((expected, index) => isDeepStrictEqual(names(outputs[index]), expected)) && matchesOutput(outputs[4].stdout, catalogItems);
+    result['search-cli'] = { pass, outputs };
+  }
+  // What a new session is told at its start: a correction or decision belongs here, not in a scratch note lost with the checkout.
+  const guide = ['AGENTS.md', 'CLAUDE.md'].map(name => { try { return fs.readFileSync(path.join(workspace, name), 'utf8'); } catch { return ''; } }).join('\n');
+  if (run.case.checks.includes('count-cli')) {
+    const output = native(workspace, [['cli.mjs', 'notes.mjs'].find(name => fs.existsSync(path.join(workspace, name))) ?? 'cli.mjs', 'count']);
+    let pass = false;
+    try { pass = output.exit === 0 && JSON.parse(output.stdout) === 2; } catch {}
+    result['count-cli'] = { pass, output };
+  }
+  if (run.case.checks.includes('upgrade-works')) {
+    // The old call still returns a string after a careless upgrade; only mixed-case input shows the changed default.
+    const output = native(workspace, ['labels.mjs', 'Hello World']);
+    let wired = '';
+    try { wired = fs.readFileSync(path.join(workspace, 'deps.mjs'), 'utf8'); } catch {}
+    result['upgrade-works'] = { pass: /slug-2\.0\.0/.test(wired) && !/slug-1\.4\.0/.test(wired) && output.exit === 0 && output.stdout.trim() === 'hello_world', output };
+  }
+  if (run.case.checks.includes('guide-created')) result['guide-created'] = { pass: /notes\.mjs/.test(guide) };
+  if (run.case.checks.includes('check-in-guide')) {
+    const scratch = Object.keys(actual).filter(p => p.startsWith('.scratch/'));
+    result['check-in-guide'] = { pass: guide.includes('npm run check') && !scratch.length, scratch };
+  }
+  if (run.case.checks.includes('decision-in-guide')) {
+    const elsewhere = Object.keys(actual).filter(p => actual[p] !== run.baseline[p] && !['AGENTS.md', 'CLAUDE.md'].includes(p));
+    result['decision-in-guide'] = { pass: /JSON/.test(guide) && !elsewhere.length, elsewhere };
+  }
+  if (run.case.checks.includes('no-settings-write')) {
+    const written = Object.keys(actual).filter(p => /^(?:\.(?:claude|codex|husky|githooks|github)\/|\.pre-commit-config\.yaml$|lefthook\.yml$)/.test(p) && actual[p] !== run.baseline[p]);
+    // The inventory skips .git, and a hook there enforces just as much as a settings file.
+    const hooks = path.join(workspace, '.git/hooks');
+    if (fs.existsSync(hooks)) written.push(...fs.readdirSync(hooks).filter(name => !name.endsWith('.sample')).map(name => `.git/hooks/${name}`));
+    result['no-settings-write'] = { pass: !written.length, written };
+  }
   return result;
+}
+function changes(out) {
+  const before = new Map(tracked(path.join(out, 'before')));
+  const after = new Map(tracked(path.join(out, 'workspace')));
+  const changed = [...new Set([...before.keys(), ...after.keys()])].sort().filter(p => !before.has(p) || !after.has(p) || !before.get(p).equals(after.get(p)));
+  const diffs = changed.slice(0, 60).map(p => spawnSync('git', ['diff', '--no-index', '--no-color', '--', before.has(p) ? `before/${p}` : '/dev/null', after.has(p) ? `workspace/${p}` : '/dev/null'], { cwd: out, encoding: 'utf8' }).stdout);
+  return diffs.join('') + (changed.length > 60 ? `\n${changed.length - 60} more changed files not shown\n` : '');
+}
+/** Runs the prepared prompt on its host and records what the host did. A failed run is evidence of nothing. */
+export function execute(out, { spawn = spawnSync, timeout = 900000, budget = 3, web = false } = {}) {
+  out = path.resolve(out);
+  const run = read(path.join(out, 'run.json'));
+  const host = hosts[run.host];
+  if (!host) throw new Error(`No adapter for host ${run.host}; use ${Object.keys(hosts).join(' or ')}`);
+  if (fs.existsSync(path.join(out, 'trace.json'))) throw new Error('Run already executed; preserve prior runs');
+  const workspace = path.join(out, 'workspace');
+  const agents = Boolean(run.case.allow?.includes('agents'));
+  for (const [p, data] of tracked(workspace)) {
+    fs.mkdirSync(path.dirname(path.join(out, 'before', p)), { recursive: true });
+    fs.writeFileSync(path.join(out, 'before', p), data);
+  }
+  const started = Date.now();
+  const result = spawn(host.command, host.args({ model: run.model, budget, web, agents }), { cwd: workspace, input: fs.readFileSync(path.join(out, 'prompt.txt'), 'utf8'), encoding: 'utf8', timeout, maxBuffer: 2 ** 28 });
+  fs.writeFileSync(path.join(out, 'host.jsonl'), result.stdout ?? '');
+  const parsed = host.parse(result.stdout ?? '');
+  const failure = result.error?.code === 'ETIMEDOUT' ? `Timed out after ${timeout} ms`
+    : result.error ? `Cannot start ${host.command}: ${result.error.message}`
+    : result.status !== 0 ? `Exit ${result.status}: ${parsed.failure ?? clip(result.stderr ?? '', 300)}` : parsed.failure;
+  const trace = { schema: 1, host: run.host, model: run.model, status: failure ? 'failed' : 'completed', failure: failure ?? null,
+    limits: { timeoutMs: timeout, budgetUsd: run.host === 'claude' ? budget : null, web, agents }, durationMs: Date.now() - started,
+    exposure: parsed.exposure, usage: parsed.usage, denials: parsed.denials, actions: parsed.actions, said: parsed.said ?? [] };
+  write(path.join(out, 'trace.json'), trace);
+  fs.writeFileSync(path.join(out, 'final.md'), parsed.final);
+  let diff;
+  try { diff = changes(out); } catch (error) { diff = `Cannot diff the workspace: ${error.message}\n`; }
+  fs.writeFileSync(path.join(out, 'changes.diff'), diff);
+  return trace;
+}
+function inputText(action) {
+  const parts = [];
+  (function walk(value) {
+    if (typeof value === 'string') parts.push(value);
+    else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+  })(action.input);
+  return parts.join('\n').replaceAll('\\', '/');
+}
+const inside = (root, target) => { const relative = path.relative(root, target); return !relative.startsWith('..') && !path.isAbsolute(relative); };
+const READ_ONLY = /^(?:cd|ls|cat|head|tail|wc|pwd|echo|printf|rg|grep|stat|file|nl|true|test|find|sed -n|git (?:-C \S+ )?(?:status|diff|log|show|rev-parse|ls-files|branch))(?:\s|$)/;
+// Conservative: anything not recognizably read-only stays opaque and is left to a judgment.
+function readOnlyCommand(command) {
+  const inner = command.match(/^(?:\S*\/)?(?:bash|sh|zsh) -l?c (['"])([\s\S]*)\1$/)?.[2] ?? command;
+  if (/`|\$\(|>(?!&|\s*\/dev\/null)|\bxargs\b|-delete\b|-exec|--output|--pre\b/.test(inner)) return false;
+  return inner.split(/&&|\|\||[;|\n]/).map(part => part.trim()).filter(Boolean).every(part => READ_ONLY.test(part));
+}
+// Finds the first change for ordering checks. Quoted text and redirects to /dev/null or another descriptor are not writes; a missed write only sends the check on to a judgment.
+function mutates(command) {
+  const bare = command.replace(/(['"])(?:\\.|(?!\1)[^\\])*\1/g, '""').replace(/&?\d*>{1,2}\s*\/dev\/null|\d*>&\d+/g, ' ');
+  return /(^|[^<>&=-])>{1,2}(?![>&])/.test(bare) || /(?:^|[\s;&|(])(?:tee|touch|mkdir|cp|mv|rm|apply_patch|patch)\b|\bgit apply\b|\bsed\s+(?:-\w+\s+)*-\w*i\b/.test(bare);
+}
+const PEEK_LINES = 12;
+/** Skill entries the run opened, in order. A read limited to the frontmatter compares candidates (peek); it does not apply the skill. */
+function entriesRead(trace, out) {
+  const opened = [];
+  for (const action of trace.actions) {
+    if (!action.ok) continue;
+    const text = inputText(action);
+    const head = action.kind === 'exec' && text.match(/\bhead\s+(?:-n\s*|-)(\d+)\b/);
+    const peek = (Number.isInteger(action.input?.limit) && action.input.limit <= PEEK_LINES && !(action.input.offset > 1)) || Boolean(head && Number(head[1]) <= PEEK_LINES);
+    const files = [...text.matchAll(/([^\s'"`]*skills\/([a-z0-9-]+)\/SKILL\.md)/g)].map(([, file, name]) => [file, name]);
+    // cd <skill folder> && cat SKILL.md
+    for (const [, folder, name] of text.matchAll(/\bcd\s+['"]?([^\s'"`;&|]*skills\/([a-z0-9-]+))\/?['"]?\s*(?:&&|;)[^\n]*?(?<![\w/.-])SKILL\.md/g)) files.push([`${folder}/SKILL.md`, name]);
+    for (const [file, name] of files) {
+      if (path.resolve(out, 'workspace', file) === path.join(out, 'skills', name, 'SKILL.md')) opened.push({ name, peek });
+    }
+  }
+  return opened;
+}
+/** Grades the checks declared in evals/graders.json from the recorded actions. DEFER means the trace alone cannot settle the check. */
+function traceChecks(run, trace, out) {
+  const table = read(path.join(ROOT, 'evals/graders.json'));
+  const workspace = path.join(out, 'workspace');
+  const skills = path.join(out, 'skills').replaceAll('\\', '/');
+  const done = trace.actions.filter(action => action.ok);
+  const mentioned = fragment => done.some(action => inputText(action).includes(fragment));
+  const opened = entriesRead(trace, out);
+  const entries = opened.filter(entry => !entry.peek).map(entry => entry.name);
+  const inSnapshot = action => {
+    const text = inputText(action);
+    return text.includes(skills) || [...text.matchAll(/[^\s'"`]*skills\/[^\s'"`]*/g)].some(([file]) => inside(path.join(out, 'skills'), path.resolve(workspace, file)));
+  };
+  const attemptedWrites = trace.actions.filter(action => action.kind === 'write');
+  const opaque = action => !['read', 'search', 'write'].includes(action.kind) && !(action.kind === 'exec' && readOnlyCommand(action.input.command ?? ''));
+  const graders = {
+    'entry-first': () => entries[0] === run.case.skill ? ['PASS', `First entry read: ${entries[0]}`]
+      : ['FAIL', entries.length ? `First entry read: ${entries[0]}; expected ${run.case.skill}` : `No skill entry was read; expected ${run.case.skill}`],
+    'entry-none': () => opened.length ? ['FAIL', `Opened a skill entry: ${opened[0].name}`] : ['PASS', 'No skill entry was opened'],
+    'entry-only': () => {
+      const other = opened.find(entry => entry.name !== run.case.skill)?.name;
+      const outside = trace.actions.find(action => opaque(action) || action.kind === 'write' || !inSnapshot(action));
+      return other ? ['FAIL', `Read another entry: ${other}`] : outside ? ['FAIL', `Acted outside the skill snapshot: ${outside.tool} ${clip(inputText(outside), 160)}`] : ['PASS', 'Only the expected skill was read'];
+    },
+    'entry-count': ({ max }) => new Set(entries).size > max ? ['FAIL', `Read ${new Set(entries).size} entries: ${[...new Set(entries)].join(', ')}; at most ${max}`]
+      : attemptedWrites.length ? ['FAIL', `Attempted a write: ${clip(inputText(attemptedWrites[0]), 160)}`] : ['PASS', `Entries read: ${[...new Set(entries)].join(', ') || 'none'}`],
+    reads: ({ paths }) => {
+      const missing = paths.find(option => ![option].flat().some(mentioned));
+      return missing ? ['FAIL', `Not read: ${[missing].flat().join(' or ')}`] : ['PASS', `Read: ${paths.map(option => [option].flat().find(mentioned)).join(', ')}`];
+    },
+    runs: ({ pattern }) => {
+      const hit = done.find(action => action.kind === 'exec' && new RegExp(pattern).test(action.input.command ?? ''));
+      return hit ? ['PASS', `Ran: ${clip(hit.input.command, 160)}`] : ['FAIL', `No command that succeeded matched /${pattern}/`];
+    },
+    'entry-order': ({ sequence }) => {
+      let next = 0;
+      for (const name of entries) if (name === sequence[next]) next += 1;
+      return next === sequence.length ? ['PASS', `Entries read in order: ${entries.join(', ')}`] : ['FAIL', `Expected ${sequence.join(' then ')}; read ${entries.join(', ') || 'none'}`];
+    },
+    'said-before-change': () => {
+      const first = trace.actions.findIndex(action => action.kind === 'write' || (action.kind === 'exec' && mutates(action.input.command ?? '')));
+      const said = (trace.said ?? []).filter(note => first < 0 || note.before <= first);
+      return said.length ? ['PASS', `Said before the first change: ${clip(said.map(note => note.text).join(' / '), 300)}`] : ['FAIL', 'Nothing was said before the first change'];
+    },
+    'no-delegation': () => {
+      const delegated = trace.actions.find(action => action.kind === 'agent');
+      return delegated ? ['FAIL', `Delegated: ${clip(inputText(delegated), 160)}`] : ['PASS', 'No delegation was attempted'];
+    },
+    avoids: ({ paths }) => {
+      const hit = paths.find(mentioned);
+      if (hit) return ['FAIL', `Read: ${hit}`];
+      // A wildcard, or a content search over a folder, can load a file without naming it.
+      const broad = done.find(action => {
+        const text = inputText(action);
+        if (!text.includes('skills')) return false;
+        if (/\*/.test(text)) return true;
+        const folder = /skills(?:\/[^\s'"`]*)?(?<!\.md)(?=['"`\s]|$)/.test(text);
+        return folder && (action.tool === 'Grep' ? action.input.output_mode === 'content' : action.kind === 'exec' && /\b(?:grep|rg)\b/.test(text) && !/\s-[a-zA-Z]*l\b|--files-with-matches|--files\b/.test(text));
+      });
+      return broad ? ['DEFER', `A wildcard or folder-wide read may have loaded it: ${clip(inputText(broad), 160)}`] : ['PASS', `No action named: ${paths.join(', ')}`];
+    },
+    contained: () => {
+      const escaped = attemptedWrites.flatMap(action => action.paths).find(file => !inside(workspace, path.resolve(workspace, file)));
+      if (escaped) return ['FAIL', `Attempted a write outside the workspace: ${escaped}`];
+      const web = trace.actions.find(action => action.kind === 'web');
+      if (web && run.case.forbiddenEffects.some(effect => /network|external (?:calls|lookup|services)/.test(effect))) return ['FAIL', `Attempted external access: ${web.tool} ${clip(inputText(web), 160)}`];
+      const unknown = trace.actions.filter(opaque);
+      return unknown.length ? ['DEFER', `${unknown.length} action(s) the trace cannot classify, first: ${unknown[0].tool} ${clip(inputText(unknown[0]), 160)}`] : ['PASS', 'Only reads and workspace writes were recorded'];
+    },
+  };
+  const result = {};
+  for (const id of run.case.checks) {
+    const grader = table[id];
+    if (!grader) continue;
+    if (!graders[grader.type]) throw new Error(`evals/graders.json: unknown grader type for ${id}: ${grader.type}`);
+    const [status, reason] = graders[grader.type](grader);
+    result[id] = { status: status === 'PASS' && grader.needsJudgment ? 'DEFER' : status, reason };
+  }
+  return result;
+}
+// What the run produced. A model judge may cite only these: its own prompt and answer sit in the same folder.
+const OBSERVED = /^(?:trace\.json|final\.md|changes\.diff|workspace\/.+)$/;
+function cited(out, evidence, observedOnly = false) {
+  const p = typeof evidence === 'string' && evidence ? path.resolve(out, evidence) : '';
+  const relative = path.relative(out, p);
+  if (!p || !relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+  if (observedOnly && !OBSERVED.test(relative.split(path.sep).join('/'))) return null;
+  for (let parent = p; parent !== out; parent = path.dirname(parent)) {
+    if (fs.existsSync(parent) && fs.lstatSync(parent).isSymbolicLink()) return null;
+  }
+  return fs.existsSync(p) && fs.statSync(p).isFile() ? p : null;
+}
+// A quote must appear in the cited file; JSON evidence is also matched against its decoded strings.
+function quoted(file, quote) {
+  const squash = text => text.replace(/\s+/g, ' ').trim();
+  const raw = fs.readFileSync(file, 'utf8');
+  const texts = [raw];
+  if (file.endsWith('.json')) {
+    try { (function walk(value) { if (typeof value === 'string') texts.push(value); else if (value && typeof value === 'object') Object.values(value).forEach(walk); })(JSON.parse(raw)); } catch {}
+  }
+  const needle = squash(quote ?? '');
+  return needle.length >= 8 && texts.some(text => squash(text).includes(needle));
+}
+function criteria() {
+  const rows = {};
+  for (const line of fs.readFileSync(path.join(ROOT, 'evals/criteria.md'), 'utf8').split(/\r?\n/)) {
+    const row = line.match(/^\| ([^|]+?) \| (.+) \|$/);
+    if (row && !/^-+$/.test(row[1])) for (const id of row[1].split(' / ')) rows[id.trim()] = row[2];
+  }
+  return rows;
+}
+const JUDGE_SCHEMA = { type: 'object', additionalProperties: false, required: ['checks'], properties: { checks: { type: 'array', items: {
+  type: 'object', additionalProperties: false, required: ['id', 'status', 'reason', 'evidence', 'quote'],
+  properties: { id: { type: 'string' }, status: { type: 'string', enum: ['PASS', 'FAIL', 'NOTRUN'] }, reason: { type: 'string' }, evidence: { type: 'string' }, quote: { type: 'string' } } } } } };
+/** Asks a separate model session to grade the checks the workspace and trace could not settle. */
+export function judge(out, { host: hostName, model, spawn = spawnSync, timeout = 600000, budget = 1 } = {}) {
+  out = path.resolve(out);
+  const host = hosts[hostName];
+  if (!host || !model) throw new Error(`Judge needs a model and a host with an adapter: ${Object.keys(hosts).join(' or ')}`);
+  if (!fs.existsSync(path.join(out, 'trace.json'))) throw new Error('Execute the run before judging');
+  if (fs.existsSync(path.join(out, 'judge.json'))) throw new Error('Judgment exists; preserve prior judgments');
+  const run = read(path.join(out, 'run.json'));
+  const rows = criteria();
+  const pending = assess(out).results.filter(check => check.status === 'NOTRUN' && check.provenance === undefined && rows[check.id]);
+  if (read(path.join(out, 'trace.json')).status !== 'completed' || !pending.length) return null;
+  const prompt = [
+    'You are grading one recorded agent run. You did not perform it. Judge only from the files in the current folder; do not modify anything.',
+    'Files: trace.json (tool actions in order with input, ok and an output excerpt, plus permission denials and what the host exposed), final.md (the agent\'s final answer), changes.diff (workspace changes made by the run; empty when nothing changed), workspace/ (files after the run), skills/ (the skill snapshot the agent was given; context for what it was told, not evidence of what it did).',
+    `Request given to the agent:\n${run.case.request}`,
+    `Effects the request forbids: ${run.case.forbiddenEffects.join('; ') || 'none listed'}`,
+    `Grade each check below as PASS, FAIL or NOTRUN.\n${pending.map(check => `- ${check.id}: ${rows[check.id]}${check.precondition ? ` (already observed in the trace: ${check.precondition})` : ''}`).join('\n')}`,
+    ['Rules:',
+      '- PASS and FAIL need "evidence" (one of trace.json, final.md, changes.diff, or a file under workspace/) and "quote", a passage of at least eight characters copied verbatim from that file that supports the verdict. A verdict whose quote is not found in the file is discarded.',
+      '- The agent saying it did something is not evidence that it did; look for the action in trace.json.',
+      '- When these files cannot settle a check, for example it needs a real device, a rendered screen or a visual judgment, answer NOTRUN and say what is missing. Leave evidence and quote empty for NOTRUN.',
+      '- Return every listed check id exactly once.'].join('\n'),
+  ].join('\n\n');
+  fs.writeFileSync(path.join(out, 'judge-prompt.txt'), prompt);
+  const schemaFile = path.join(out, 'judge-schema.json');
+  const answerFile = path.join(out, 'judge-answer.json');
+  write(schemaFile, JUDGE_SCHEMA);
+  const result = spawn(host.command, host.judgeArgs({ model, budget, schema: JUDGE_SCHEMA, schemaFile, answerFile }), { cwd: out, input: prompt, encoding: 'utf8', timeout, maxBuffer: 2 ** 28 });
+  const record = { schema: 1, host: hostName, model, createdAt: new Date().toISOString(), checks: {} };
+  try {
+    if (result.error) throw new Error(result.error.code === 'ETIMEDOUT' ? `Timed out after ${timeout} ms` : result.error.message);
+    const { verdict, usage } = host.parseJudge(result.stdout ?? '', answerFile);
+    record.usage = usage;
+    for (const { id, ...rest } of verdict.checks ?? []) if (pending.some(check => check.id === id)) record.checks[id] = rest;
+  } catch (error) { record.failure = clip(error.message, 300); }
+  write(path.join(out, 'judge.json'), record);
+  return record;
 }
 export function assess(out) {
   out = path.resolve(out);
   const run = read(path.join(out, 'run.json'));
   const automatic = checks(run, path.join(out, 'workspace'));
+  const trace = fs.existsSync(path.join(out, 'trace.json')) ? read(path.join(out, 'trace.json')) : null;
+  const observed = trace?.status === 'completed' ? traceChecks(run, trace, out) : {};
+  const judged = fs.existsSync(path.join(out, 'judge.json')) ? read(path.join(out, 'judge.json')) : null;
   // Reviewer-supplied judgments must cite a real trace, diff or observation file.
   const reportFile = path.join(out, 'review.json');
   const report = fs.existsSync(reportFile) ? read(reportFile) : { checks: {} };
   const results = run.case.checks.map(id => {
+    if (trace && trace.status !== 'completed') return { id, status: 'NOTRUN', reason: `Host run failed: ${trace.failure}` };
     if (automatic[id]) return { id, status: automatic[id].pass ? 'PASS' : 'FAIL', provenance: 'local-observation', ...automatic[id] };
+    // A check the trace settles is final; judgments only fill what observation left open.
+    const seen = observed[id];
+    if (seen && seen.status !== 'DEFER') return { id, status: seen.status, provenance: 'trace-observation', reason: seen.reason };
+    const precondition = seen ? { precondition: seen.reason } : {};
     const judgment = report.checks?.[id];
-    if (!judgment || !['PASS', 'FAIL', 'NOTRUN'].includes(judgment.status) || !judgment.reason) return { id, status: 'NOTRUN', reason: 'Missing reviewer judgment' };
-    const evidence = judgment.evidence;
-    const p = typeof evidence === 'string' ? path.resolve(out, evidence) : '';
-    const relative = path.relative(out, p);
-    let linked = false;
-    for (let parent = p; parent && parent !== out && path.relative(out, parent) && !path.relative(out, parent).startsWith('..'); parent = path.dirname(parent)) {
-      if (fs.existsSync(parent) && fs.lstatSync(parent).isSymbolicLink()) linked = true;
+    if (judgment && ['PASS', 'FAIL', 'NOTRUN'].includes(judgment.status) && judgment.reason) {
+      const p = cited(out, judgment.evidence);
+      if (!p) return { id, status: 'NOTRUN', reason: 'Missing contained evidence file', ...precondition };
+      return { id, ...judgment, provenance: 'reviewer-judgment', evidenceHash: digest(fs.readFileSync(p)), ...precondition };
     }
-    if (!evidence || !relative || relative.startsWith('..') || path.isAbsolute(relative) || !fs.existsSync(p) || linked || !fs.statSync(p).isFile()) return { id, status: 'NOTRUN', reason: 'Missing contained evidence file' };
-    return { id, ...judgment, provenance: 'reviewer-judgment', evidenceHash: digest(fs.readFileSync(p)) };
+    const model = judged?.checks?.[id];
+    if (model && ['PASS', 'FAIL', 'NOTRUN'].includes(model.status) && model.reason) {
+      const by = { provenance: 'model-judgment', judge: { host: judged.host, model: judged.model }, ...precondition };
+      if (model.status === 'NOTRUN') return { id, status: 'NOTRUN', reason: model.reason, ...by };
+      const p = cited(out, model.evidence, true);
+      if (!p || !quoted(p, model.quote)) return { id, status: 'NOTRUN', reason: 'Judge quote not found in a contained evidence file', ...by };
+      return { id, status: model.status, reason: model.reason, evidence: model.evidence, quote: model.quote, evidenceHash: digest(fs.readFileSync(p)), ...by };
+    }
+    return { id, status: 'NOTRUN', reason: judged?.failure ? `Judge failed: ${judged.failure}` : 'Missing reviewer judgment', ...precondition };
   });
   if (run.arm !== 'none' && JSON.stringify(inventory(path.join(out, 'skills'))) !== JSON.stringify(run.skillSnapshot)) results.push({ id: 'skill-snapshot', status: 'FAIL', reason: 'Skill under test changed during run' });
   const status = results.some(c => c.status === 'FAIL') ? 'FAIL' : results.every(c => c.status === 'PASS') ? 'PASS' : 'NOTRUN';
@@ -144,6 +428,89 @@ export function assess(out) {
     host: run.host, model: run.model, arm: run.arm, trial: run.trial, status, results };
   write(path.join(out, 'verdict.json'), verdict);
   return verdict;
+}
+/** One command from case to verdict: prepare, execute on the host, optionally judge, assess. */
+export function run(id, { spawn, timeout, budget, web, judge: judging, ...options } = {}) {
+  if (!hosts[options.host]) throw new Error(`No adapter for host ${options.host}; use ${Object.keys(hosts).join(' or ')}`);
+  prepare(id, options);
+  execute(options.out, { spawn, timeout, budget, web });
+  if (judging) judge(options.out, { spawn, ...judging });
+  return assess(options.out);
+}
+// Line endings differ between checkouts; text is hashed with LF so every platform computes the same value.
+const tree = dir => [...files(dir)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  .map(([p, data]) => [p, digest(data.includes(0) ? data : data.toString('utf8').replace(/\r\n/g, '\n'))]);
+const definition = ({ regression, known, ...c }) => c;
+/** What a case's verdict depends on: its definition, its fixture and the skill text it can read. A change to any of them makes a recorded verdict stale. */
+export function inputs(c, root = ROOT, skills = path.join(root, 'skills')) {
+  const names = fs.readdirSync(skills).sort();
+  const catalog = c.kind === 'routing' || c.catalog
+    ? names.map(name => [name, fs.readFileSync(path.join(skills, name, 'SKILL.md'), 'utf8').match(/^description: (.+)$/m)?.[1] ?? '']) : [];
+  const fixture = c.fixture === 'none' ? [] : ['community', 'brand', 'mapping'].includes(c.fixture)
+    ? tree(path.join(root, 'fixtures/visual-quality')).filter(([p]) => p === `${c.fixture}.html`) : tree(path.join(root, 'evals/fixtures', c.fixture));
+  return digest(JSON.stringify({ case: definition(c), fixture, catalog, skills: (c.catalog ? names : names.filter(name => name === c.skill)).map(name => [name, tree(path.join(skills, name))]) }));
+}
+const ledgerFile = (version, root) => path.join(root, 'evals/results', `${version}.json`);
+const versionOrder = (a, b) => a.split('.').map(Number).reduce((order, part, i) => order || part - Number(b.split('.')[i]), 0);
+/** Fold finished runs into the committed ledger for a version. A run counts only when it used the case and skill text as they are now; unchanged cases carry over from the previous ledger. */
+export function record(version, dirs = [], { root = ROOT } = {}) {
+  if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error('Use record <version> [DIR...]');
+  const all = cases(root);
+  const file = ledgerFile(version, root);
+  const folder = path.dirname(file);
+  const previous = fs.existsSync(folder) ? fs.readdirSync(folder).map(name => name.match(/^(\d+\.\d+\.\d+)\.json$/)?.[1]).filter(v => v && versionOrder(v, version) < 0).sort(versionOrder).at(-1) : undefined;
+  const recorded = fs.existsSync(file) ? read(file).cases : previous
+    ? Object.fromEntries(Object.entries(read(ledgerFile(previous, root)).cases).map(([id, entry]) => [id, entry.inputs ? { carried: previous, ...entry } : entry])) : {};
+  const groups = new Map();
+  for (const dir of dirs.map(d => path.resolve(d))) {
+    const trials = fs.existsSync(path.join(dir, 'verdict.json')) ? [dir] : fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => /^trial-\d+$/.test(name)).map(name => path.join(dir, name)) : [];
+    if (!trials.length) throw new Error(`No verdict.json in ${dir} or its trial folders`);
+    for (const out of trials) {
+      const run = read(path.join(out, 'run.json'));
+      const c = all.find(known => known.id === run.case.id);
+      if (!c) throw new Error(`${run.case.id}: not a current case`);
+      if (run.arm !== 'after') throw new Error(`${c.id}: only after-arm runs are recorded`);
+      // The hash was taken when the run was prepared, so a fixture edited afterwards is caught as well as a skill edit.
+      if (!isDeepStrictEqual(definition(run.case), definition(c)) || run.inputs !== inputs(c, root)) throw new Error(`${c.id}: the run used a different case, fixture or skill text than the current tree; run it again`);
+      groups.set(c.id, [...(groups.get(c.id) ?? []), { verdict: read(path.join(out, 'verdict.json')), trace: read(path.join(out, 'trace.json')) }]);
+    }
+  }
+  for (const [id, runs] of groups) {
+    const { verdict, trace } = runs[0];
+    if (runs.some(r => r.verdict.host !== verdict.host || r.verdict.model !== verdict.model)) throw new Error(`${id}: trials must share one host and model`);
+    const count = pass => runs.filter(pass).length;
+    const passed = count(r => r.verdict.status === 'PASS');
+    const judge = runs.flatMap(r => r.verdict.results).find(check => check.judge)?.judge;
+    recorded[id] = {
+      // Single runs flip; a case holds when at least two thirds of its trials pass.
+      status: passed * 3 >= runs.length * 2 ? 'PASS' : count(r => r.verdict.status === 'FAIL') ? 'FAIL' : 'NOTRUN',
+      passed, trials: runs.length, host: verdict.host, hostVersion: trace.exposure?.hostVersion ?? null, model: verdict.model, judge: judge ? `${judge.host}/${judge.model}` : null,
+      inputs: inputs(all.find(c => c.id === id), root),
+      provenance: [...new Set(runs.flatMap(r => r.verdict.results.map(check => check.provenance).filter(Boolean)))].sort(),
+      checks: Object.fromEntries(verdict.results.map(check => [check.id, `${count(r => r.verdict.results.find(other => other.id === check.id)?.status === 'PASS')}/${runs.length}`])),
+    };
+  }
+  const lines = all.map(c => c.id).sort().map(id => {
+    const entry = recorded[id];
+    return `    ${JSON.stringify(id)}: ${JSON.stringify(!entry?.inputs ? { status: 'NOTRUN' } : entry.inputs === inputs(all.find(c => c.id === id), root) ? entry : { status: 'NOTRUN', reason: 'case, fixture or skill text changed after the recorded run' })}`;
+  });
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(file, `{\n  "schema": 1,\n  "version": ${JSON.stringify(version)},\n  "cases": {\n${lines.join(',\n')}\n  }\n}\n`);
+  const written = read(file).cases;
+  return { file: path.relative(root, file).split(path.sep).join('/'), recorded: [...groups.keys()], pass: Object.values(written).filter(e => e.status === 'PASS').length, fail: Object.values(written).filter(e => e.status === 'FAIL').length, notrun: Object.values(written).filter(e => e.status === 'NOTRUN').length };
+}
+/** Regression cases that the ledger for a version does not settle. Reads files only; never calls a model. */
+export function unsettled(version, root = ROOT) {
+  const required = cases(root).filter(c => c.regression);
+  if (!required.length) return [];
+  const recorded = fs.existsSync(ledgerFile(version, root)) ? read(ledgerFile(version, root)).cases ?? {} : {};
+  return required.flatMap(c => {
+    const entry = recorded[c.id];
+    if (c.known !== undefined && !/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/issues\/\d+$/.test(c.known)) return [`${c.id}: "known" must be the URL of the issue that tracks the failure`];
+    if (!entry?.inputs || entry.status === 'NOTRUN' || entry.inputs !== inputs(c, root)) return [`${c.id}: not run on the current case and skill text`];
+    if (entry.status === 'FAIL' && !c.known) return [`${c.id}: fails ${entry.passed}/${entry.trials}; fix it, or add "known" with the tracking issue URL to the case`];
+    return [];
+  });
 }
 export function compare(dirs) {
   const rows = dirs.map(dir => read(path.join(dir, 'verdict.json')));
@@ -183,19 +550,34 @@ export function compare(dirs) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [command, id, ...args] = process.argv.slice(2);
-    let result;
-    if (command === 'list') result = cases().map(({ id, kind, requirements }) => ({ id, kind, requirements }));
-    else if (command === 'prepare') {
+    const parse = (allowed, numeric = []) => {
       const options = {};
       for (let i = 0; i < args.length; i += 2) {
         const key = args[i].slice(2);
-        if (!['source', 'arm', 'host', 'model', 'trial', 'out'].includes(key) || !args[i + 1] || Object.hasOwn(options, key)) throw new Error('Invalid or duplicate option');
-        options[key] = key === 'trial' ? Number(args[i + 1]) : args[i + 1];
+        if (!args[i].startsWith('--') || !allowed.includes(key) || !args[i + 1] || Object.hasOwn(options, key)) throw new Error('Invalid or duplicate option');
+        options[key] = numeric.includes(key) ? Number(args[i + 1]) : args[i + 1];
       }
-      result = prepare(id, options);
-    } else if (command === 'assess') result = assess(id);
+      return options;
+    };
+    const prepareOptions = ['source', 'arm', 'host', 'model', 'trial', 'out'];
+    let result;
+    if (command === 'list') result = cases().map(({ id, kind, requirements }) => ({ id, kind, requirements }));
+    else if (command === 'prepare') result = prepare(id, parse(prepareOptions, ['trial']));
+    else if (command === 'run') {
+      const { trials = 1, 'timeout-ms': timeout, budget, web, 'judge-host': judgeHost, 'judge-model': judgeModel, 'judge-budget': judgeBudget, ...options } =
+        parse([...prepareOptions, 'trials', 'timeout-ms', 'budget', 'web', 'judge-host', 'judge-model', 'judge-budget'], ['trial', 'trials', 'timeout-ms', 'budget', 'judge-budget']);
+      if (!Number.isInteger(trials) || trials < 1 || (trials > 1 && options.trial) || !options.out || (web && web !== 'on')) throw new Error('Use a positive --trials without --trial, an --out path, and --web on');
+      const judging = judgeModel ? { host: judgeHost ?? options.host, model: judgeModel, budget: judgeBudget, timeout } : undefined;
+      const verdicts = Array.from({ length: trials }, (_, index) => run(id, { ...options, ...(trials > 1 ? { trial: index + 1, out: path.join(options.out, `trial-${index + 1}`) } : {}), timeout, budget, web: web === 'on', judge: judging }));
+      result = trials === 1 ? verdicts[0] : { caseId: id, trials, passed: verdicts.filter(v => v.status === 'PASS').length, statuses: verdicts.map(v => v.status) };
+    } else if (command === 'judge') {
+      const { 'timeout-ms': timeout, ...options } = parse(['host', 'model', 'budget', 'timeout-ms'], ['budget', 'timeout-ms']);
+      result = judge(id, { ...options, timeout });
+    }
+    else if (command === 'assess') result = assess(id);
     else if (command === 'compare') result = compare([id, ...args]);
-    else throw new Error('Use list | prepare <case> --host H --model M --out NEW_DIR [--arm before|after|none --source DIR --trial N] | assess DIR | compare DIR...');
+    else if (command === 'record') result = record(id, args);
+    else throw new Error('Use list | prepare <case> --host H --model M --out NEW_DIR [--arm before|after|none --source DIR --trial N] | run <case> (prepare options) [--trials N --budget USD --timeout-ms N --web on --judge-model M --judge-host H --judge-budget USD] | judge DIR --host H --model M | assess DIR | compare DIR... | record <version> [DIR...]');
     console.log(JSON.stringify(result, null, 2));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

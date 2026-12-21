@@ -43,4 +43,19 @@ codex plugin marketplace remove baeksang-skills --json
 
 개발·패키지 검사는 [개발 안내](development.md)를 따른다. [원격 설치 결과](../research/simple-install.md).
 
+## 예외 없는 규칙을 기계로 막기
+
+setup·improve가 강제 수단을 제안할 때 Codex에서 쓸 수 있는 프로젝트 단위 수단이다. 사용자 승인 뒤에 추가하고 사용자 단위 설정은 바꾸지 않는다.
+
+- hook은 프로젝트의 `.codex/hooks.json` 또는 `.codex/config.toml`의 `[hooks]`에 둔다. 프로젝트 `.codex/` 계층이 신뢰된 경우에만 읽히고, 새로 추가하거나 바뀐 hook은 사용자가 `/hooks`에서 검토해 신뢰하기 전까지 건너뛴다.
+- 완료 전 검사는 `Stop` hook으로 건다. 종료 코드 2와 stderr 사유, 또는 `{"decision":"block","reason":"…"}` 출력이면 Codex가 그 사유로 작업을 이어간다. 입력의 `stop_hook_active`로 이미 이어진 턴을 구분해 반복을 막는다.
+- 생성 폴더 수정 금지는 `apply_patch`를 대상으로 한 `PreToolUse` hook이 같은 방식으로 거부한다. `.codex/rules/`의 실행 정책은 sandbox 밖에서 실행할 명령의 prefix만 다루므로 경로 수정 금지에는 쓰지 않는다.
+- 공식 문서는 tool hook을 완전한 강제 경계가 아닌 보호 장치로 설명한다. 산출물을 다시 만들어 비교하는 CI 검사를 함께 둔다.
+
+```json
+{ "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/check-on-stop.sh\"" }] }] } }
+```
+
+위 내용은 2026-12-21 공식 [hooks](https://learn.chatgpt.com/docs/hooks)·[rules](https://learn.chatgpt.com/docs/agent-configuration/rules) 문서와 대조했고 설정 예시는 문서의 hook 정의 구조를 따른다. 이 저장소에서 Codex hook을 실제로 실행해 확인하지는 않았다.
+
 평가용 CLI에서 `--ignore-user-config`를 쓰면 Windows sandbox 선택도 제외될 수 있다. 2026-11-12 로컬 점검에서는 `workspace-write`만 지정한 실행의 파일 명령이 거절됐고, 기존에 설정된 `windows.sandbox="elevated"`를 함께 명시한 실행은 격리 폴더 읽기·쓰기·readback에 성공했다. 이 결과는 도구 사전 점검이며 스킬 행동 성공은 아니다. 환경에 이미 허용·설정된 sandbox를 사용하고 관리 정책이나 파일·네트워크 제한을 해제하지 않는다. [공식 Windows sandbox 안내](https://learn.chatgpt.com/docs/windows/windows-sandbox).
