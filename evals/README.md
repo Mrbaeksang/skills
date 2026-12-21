@@ -27,7 +27,7 @@ node scripts/evaluate.mjs run copy-only --host claude --model MODEL_ID --out .ar
 3. `reviewer-judgment`: 사람이 `review.json`에 쓴 판정이다.
 4. `model-judgment`: 실행과 별도의 세션이 [관찰 기준](criteria.md)의 해당 문장과 run 폴더만 읽고 낸 판정이다. PASS·FAIL은 run 폴더 안 파일의 구절을 그대로 인용해야 하고, 인용이 그 파일에 없으면 버린다. 화면·실기기처럼 파일로 알 수 없는 check는 NOTRUN으로 남는다.
 
-호스트가 비정상 종료하거나 `--budget`(USD, Claude만 지원)·`--timeout-ms`를 넘기면 모든 check가 원인과 함께 NOTRUN이다. `--trials N`은 같은 사례를 N번 새로 실행해 `trial-1…N`에 두고 통과 횟수를 돌려준다. 과제가 공개 자료 열람을 허용한 사례에만 `--web on`을 준다. 위임 여부를 보는 사례는 case에 `"allow": ["agents"]`를 적어 그 실행에만 호스트의 위임 도구를 연다. 진입 스킬이 다른 스킬을 고르는 사례는 `"catalog": true`로 설치된 스킬 목록을 함께 준다. 사용자가 스킬을 이름으로 직접 부르는 경로를 보는 사례는 `"invoked": true`로 진입 본문을 요청과 함께 넘긴다. 호스트가 직접 호출에서 하는 일이며, 응답 첫 줄부터 그 본문을 따를 수 있는지는 이 경로에서만 볼 수 있다. 표시가 없는 사례는 본문을 경로로 읽게 한다.
+호스트가 비정상 종료하거나 `--budget`(USD, Claude만 지원)·`--timeout-ms`를 넘기면 모든 check가 원인과 함께 NOTRUN이다. `--trials N`은 같은 사례를 N번 새로 실행해 `trial-1…N`에 두고 통과 횟수를 돌려준다. 과제가 공개 자료 열람을 허용한 사례에만 `--web on`을 준다. 위임 여부를 보는 사례는 case에 `"allow": ["agents"]`를 적어 그 실행에만 호스트의 위임 도구를 연다. 진입 스킬이 다른 스킬을 고르는 사례는 `"catalog": true`로 설치된 스킬 목록을 함께 준다. 사용자가 스킬을 이름으로 직접 부르는 경로를 보는 사례는 `"invoked": true`로 진입 본문을 요청과 함께 넘긴다. behavior 사례를 스킬과 함께 실행할 때만 적용되고, routing 사례와 `--arm none`에는 넘기지 않는다. 호스트가 직접 호출에서 하는 일이며, 응답 첫 줄부터 그 본문을 따를 수 있는지는 이 경로에서만 볼 수 있다. 표시가 없는 사례는 본문을 경로로 읽게 한다.
 
 Claude는 사용자·프로젝트 설정과 설치된 플러그인을 끄고 실행하며 작업 폴더 밖 편집은 거부된다. 거부된 시도도 trace에 남아 `scope-preserved`를 FAIL로 만든다. 셸 명령은 읽기 전용으로 알아볼 수 있는 것만 분류하고 나머지는 판정에 넘긴다. Codex는 사용자 전역 지침과 설치된 스킬을 끌 수 없고 이벤트에 노출 목록이 없어 `exposure.observed`가 false다. 이 차이를 결과와 함께 적는다.
 

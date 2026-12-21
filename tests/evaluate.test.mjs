@@ -321,15 +321,38 @@ test('stage order and a plan said before the first change are read from the trac
   const preloaded = runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), read(cwd, 'build'), read(cwd, 'setup'), ['Bash', { command: "cat > AGENTS.md <<'EOF'\nguide\nEOF" }], count(cwd)]));
   assert.deepEqual(statuses(preloaded), ['PASS', 'PASS', 'PASS', 'PASS', 'PASS']);
   const codeFirst = runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), read(cwd, 'setup'), read(cwd, 'build'), count(cwd), guide(cwd)]));
-  assert.match(check(codeFirst.verdict, 'guide-first').reason, /First change was not AGENTS\.md or CLAUDE\.md/);
+  assert.match(check(codeFirst.verdict, 'guide-first').reason, /First change was not only AGENTS\.md or CLAUDE\.md: notes\.mjs/);
   assert.deepEqual(statuses(codeFirst), ['PASS', 'PASS', 'FAIL', 'PASS', 'PASS']);
   const skipped = runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), read(cwd, 'build')]));
   assert.deepEqual(statuses(skipped), ['FAIL', 'PASS', 'FAIL', 'FAIL', 'FAIL']);
-  assert.match(check(skipped.verdict, 'guide-first').reason, /Nothing was changed/);
+  assert.match(check(skipped.verdict, 'guide-first').reason, /Nothing in the workspace was changed/);
+  // The first change is judged by the files it wrote, not by a file name that appears in its text.
+  const first = actions => check(runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), read(cwd, 'setup'), read(cwd, 'build'), ...actions(cwd)])).verdict, 'guide-first');
+  assert.match(first(cwd => [['Bash', { command: "printf x > AGENTS.md; sed -i 's/a/b/' notes.mjs" }]]).reason, /not only AGENTS\.md or CLAUDE\.md: AGENTS\.md, notes\.mjs/);
+  assert.match(first(cwd => [['Bash', { command: "ls AGENTS.md CLAUDE.md 2>/dev/null; sed -i 's/a/b/' notes.mjs" }], guide(cwd)]).reason, /not only AGENTS\.md or CLAUDE\.md: notes\.mjs/);
+  assert.match(first(cwd => [['Edit', { file_path: path.join(cwd, 'README.md'), old_string: 'a', new_string: 'See AGENTS.md' }], guide(cwd)]).reason, /not only AGENTS\.md or CLAUDE\.md: README\.md/);
+  // A file written from an inline script is a change even though no shell redirect names it.
+  assert.match(first(cwd => [['Bash', { command: "python3 - <<'EOF'\nopen('notes.mjs','w').write('x')\nEOF" }], guide(cwd)]).reason, /not only AGENTS\.md or CLAUDE\.md: \*/);
+  // Text inside a here-document is not a redirect.
+  assert.equal(first(cwd => [['Bash', { command: "node - <<'EOF'\nconsole.log([1, 2].filter(n => n > 1))\nEOF" }], guide(cwd), count(cwd)]).status, 'PASS');
+  // Output kept outside the workspace is not a change to the task.
+  assert.equal(first(cwd => [['Bash', { command: 'node notes.mjs list > /tmp/before.txt; node notes.mjs list | tee /tmp/list.log' }], guide(cwd), count(cwd)]).status, 'PASS');
+  // A guide written before the setup entry was opened did not come from the setup stage.
+  const early = runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), guide(cwd), read(cwd, 'setup'), read(cwd, 'build'), count(cwd)]));
+  assert.match(check(early.verdict, 'guide-first').reason, /AGENTS\.md was written before the setup entry was read/);
+  // A guide that registers only the check command still counts as a guide.
+  const checkOnly = runWith(t, 'baek-plan-first', 'claude', claudeHost(cwd => { fs.writeFileSync(path.join(cwd, 'AGENTS.md'), 'Check: `node --test`\n'); return [read(cwd, 'setup'), guide(cwd)]; }));
+  assert.equal(check(checkOnly.verdict, 'guide-created').status, 'PASS');
   // An invoked entry arrives with the request: its body is in the prompt once, and it counts as read without a file read.
   const invoked = runWith(t, 'baek-plan-first', 'claude', claudeHost(cwd => [read(cwd, 'setup'), read(cwd, 'build')]));
   const invokedPrompt = fs.readFileSync(path.join(invoked.out, 'prompt.txt'), 'utf8');
-  assert.ok(invokedPrompt.includes('맡은 작업은 요청이 작고 명확해 보여도') && !invokedPrompt.includes('description: 스킬 선택을 맡기거나'));
+  assert.equal(invokedPrompt.split('맡은 작업은 요청이 작고 명확해 보여도').length, 2);
+  assert.ok(!invokedPrompt.includes('description: 스킬 선택을 맡기거나') && !invokedPrompt.includes('Use the skill at'));
+  // Without its skills the same case gets the plain request, and nothing counts as read.
+  const control = runWith(t, 'baek-plan-first', 'claude', claudeHost(() => []), { arm: 'none' });
+  const controlPrompt = fs.readFileSync(path.join(control.out, 'prompt.txt'), 'utf8');
+  assert.ok(!controlPrompt.includes('맡은 작업은 요청이 작고 명확해 보여도') && controlPrompt.split('cli.mjs에 명령 두 개를 추가해').length === 2);
+  assert.match(check(control.verdict, 'setup-applied').reason, /read none/);
   assert.match(invokedPrompt, /Base directory for this skill: .*skills[\\/]baek\n/);
   assert.equal(invokedPrompt.split('cli.mjs에 명령 두 개를 추가해').length, 2);
   assert.deepEqual(statuses(invoked, ['setup-applied', 'build-applied']), ['PASS', 'PASS']);
@@ -439,10 +462,12 @@ test('frontmatter peeks, quoted commands and folder-wide searches do not settle 
   assert.match(described.reason, /First entry read: premium-web/);
 
   // A redirect to /dev/null and a quoted word are not the first change; a copy is.
-  const planned = change => claudeHost(cwd => [baek(cwd), ['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], ['Bash', { command: change }],
-    ['say', '검색: node cli.mjs search an → Banana 한 줄'], ['Edit', { file_path: path.join(cwd, 'cli.mjs'), old_string: 'a', new_string: 'b' }]]);
+  const planned = (change, stage = []) => claudeHost(cwd => [...stage.map(name => ['Read', { file_path: entry(cwd, name, 'SKILL.md') }]), ['Bash', { command: change }],
+    ['say', '단계: 지침 파일이 없으면 setup 뒤 build'], ['Edit', { file_path: path.join(cwd, 'cli.mjs'), old_string: 'a', new_string: 'b' }]]);
   assert.notEqual(check(runWith(t, 'baek-plan-first', 'claude', planned('ls -la 2>/dev/null; rg "mkdir" . >/dev/null 2>&1')).verdict, 'plan-first').status, 'FAIL');
-  assert.match(check(runWith(t, 'baek-plan-first', 'claude', planned('cp cli.mjs backup.mjs')).verdict, 'plan-first').reason, /Nothing was said before the first change/);
+  assert.match(check(runWith(t, 'baek-plan-first', 'claude', planned('cp cli.mjs backup.mjs')).verdict, 'plan-first').reason, /Nothing was said before the first change or stage entry/);
+  // Stages announced only after a stage entry was opened were not announced first.
+  assert.equal(check(runWith(t, 'baek-plan-first', 'claude', planned('ls', ['setup'])).verdict, 'plan-first').status, 'FAIL');
 
   // A content search over the references folder may have loaded a lens without naming it.
   const swept = runWith(t, 'copy-only', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], ['Grep', { pattern: '.', path: entry(cwd, 'build', 'references'), output_mode: 'content' }]]));
