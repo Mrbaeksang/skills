@@ -42,7 +42,7 @@
 | Q-07 레퍼런스는 DOM·계산된 스타일·모션·네트워크를 측정해 옮김 | design/reference-extraction.md | reference-extract |
 | Q-08 기준 서비스를 실행자가 직접 찾고, 작은 UI 추가에도 생성 기본값·층 금지를 적용 | ui-quality-bar.md 1·2절, build·review 진입점 | ui-reference-discovery, ui-small-addition |
 | Q-09 독립 검토자가 원래 과제를 풀고 운영 화면과 비교하며 수정 전후 판단과 데이터 부족을 구분 | ui-quality-bar.md 1절, build·polish 진입점 | ui-reference-discovery, ui-mapping-workspace의 compare-loop·task-readback |
-| Q-10 띄운 프로세스·임시 파일을 끝내기 전에 좁은 명령으로 정리하고 재확인 | execution-contract.md 완료 점검 | ui-reference-discovery의 owned-cleanup |
+| Q-10 띄운 프로세스·임시 파일을 끝내기 전에 좁은 명령으로 정리하고 재확인 | execution-contract.md 신호 표, lenses/owned-cleanup.md | ui-reference-discovery·server-probe-cleanup의 owned-cleanup |
 | Q-04 모델 출력 품질은 고정 평가 세트와 통과율로 다룸 | workflows/model-behavior.md, diagnose·test·build | model-intent-misread, null-bug-no-model-flow |
 | Q-05 최신 통합 브랜치와 기존 수정을 먼저 확인 | execution-contract.md 시작 점검 | already-fixed-upstream |
 | Q-06 절차의 무게를 위험에 맞추고 저장소 규칙을 우선 | execution-contract.md, git-delivery.md, tracker-state.md | repo-pr-rules-win |
@@ -54,8 +54,8 @@
 | 요구 | 구현 원본 | 검증 |
 |---|---|---|
 | Q-11 가장 단순한 수단부터, 모델 판단을 서버 규칙으로 대신하지 않고, 교체한 경로는 같은 변경에서 삭제 | execution-contract.md, build 1·4단계와 모델 응답 품질 행, ticket 2단계, shape 4절 | simplest-means-mail의 simplest-means |
-| Q-12 상태 변경 조작의 즉시 반영·실패 복원·화면 간 일치·재시작 유지 | execution-contract.md 완료 점검, verify/ui.md | cross-screen-clear의 ux-baseline·real-records-first |
-| Q-13 대기 중 반복 비용 0과 처리 결과 기반 중복 방지 | execution-contract.md 완료 점검, lenses/recurring-cost.md | idle-model-cost의 idle-cost-count |
+| Q-12 상태 변경 조작의 즉시 반영·실패 복원·화면 간 일치·재시작 유지 | execution-contract.md 신호 표, lenses/state-change-feedback.md, verify/ui.md의 관찰 방법 | cross-screen-clear의 ux-baseline·real-records-first, instant-archive-plan의 ux-baseline |
+| Q-13 대기 중 반복 비용 0과 처리 결과 기반 중복 방지 | execution-contract.md 신호 표, lenses/recurring-cost.md | idle-model-cost의 idle-cost-count |
 | Q-14 완료는 실제 대상의 핵심 흐름 관찰, 짧은 보고 | execution-contract.md, build 6단계, verify.md·evidence.md, tracker-state.md | done-needs-real-target의 real-target-done·outcome-report |
 
 실행 과제와 합성 입력은 [시각 fixture D/E](../fixtures/visual-quality/cases.md), 분석-only 행동 사례는 `evals/behavior/cases.json`에 둔다. 입력/평가 정답을 분리하고 같은 과제의 이전/이후와 작은 변경·명시된 브랜드 보존을 확인한다. 특정 색·레이아웃·라이브러리를 범용 정답으로 강제하지 않는다. 단일 사례의 판단 결과를 미적 품질 개선이나 고객 이해의 증명으로 해석하지 않는다.

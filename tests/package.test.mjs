@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { files, validateSkill, referenceDepths, MAX_REFERENCE_DEPTH } from '../scripts/package.mjs';
+import { files, validateSkill, referenceDepths, MAX_REFERENCE_DEPTH, MAX_CONTRACT_CHARS } from '../scripts/package.mjs';
 import { checkRelease } from '../scripts/check-release.mjs';
 import { execFileSync } from 'node:child_process';
 
@@ -28,7 +28,7 @@ test('release check permits docs, requires a version increase for shipped change
   const base = git('rev-parse', 'HEAD');
   fs.writeFileSync(path.join(source, 'README.md'), 'Documentation only');
   assert.equal(checkRelease(base, source), 'No shipped content changes');
-  fs.appendFileSync(path.join(source, 'common/execution-contract.md'), '\nChanged contract.\n');
+  fs.appendFileSync(path.join(source, 'common/tracker-state.md'), '\nChanged contract.\n');
   assert.equal(cli('sync', source).status, 0);
   assert.throws(() => checkRelease(base, source), /bump both adapter versions/);
   const setVersion = (host, version) => {
@@ -249,4 +249,18 @@ test('.ignore hides every generated copy from default searches and nothing else'
         `skills/${skill}/references/${file} is hidden from search but is not a copy of common/${file}; move it or rename it`);
     }
   }
+});
+
+test('the shared contract stays within its size budget and the error says where conditional detail goes', t => {
+  const source = fixture(t);
+  assert.equal(cli('sync', source).status, 0);
+  assert.equal(cli('check', source).status, 0);
+  const contract = path.join(source, 'common/execution-contract.md');
+  const size = fs.readFileSync(contract, 'utf8').replace(/\r\n/g, '\n').length;
+  assert.ok(size <= MAX_CONTRACT_CHARS && MAX_CONTRACT_CHARS <= 4500, 'Shrink the contract before lowering the budget; do not raise it');
+  fs.appendFileSync(contract, `\n- ${'조건이 있는 세부. '.repeat(Math.ceil((MAX_CONTRACT_CHARS - size) / 10) + 1)}\n`);
+  assert.equal(cli('sync', source).status, 0);
+  const result = cli('check', source);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /execution-contract\.md has \d+ characters, above \d+: keep only rules every task needs there and move detail that applies under a condition into a document linked from its signal table/);
 });

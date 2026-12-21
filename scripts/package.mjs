@@ -42,6 +42,8 @@ function portable(file, content) {
 }
 // Deep reference chains bury decisive rules; keep the maximum from growing (see docs/development.md).
 export const MAX_REFERENCE_DEPTH = 5;
+// Nearly every entry reads the contract, so it holds only rules every task needs; lower this after shrinking, never raise it to fit.
+export const MAX_CONTRACT_CHARS = 4500;
 export function referenceDepths(dir) {
   const depth = new Map([['SKILL.md', 0]]);
   const queue = ['SKILL.md'];
@@ -233,6 +235,8 @@ export function run(command, source = ROOT, destination) {
     write(shipping, plugin);
   } else if (command === 'check') {
     if (retired.length) throw new Error('Unused shared references remain; run npm run sync');
+    const contract = shared.get('execution-contract.md').toString('utf8').replace(/\r\n/g, '\n').length;
+    if (contract > MAX_CONTRACT_CHARS) throw new Error(`common/execution-contract.md has ${contract} characters, above ${MAX_CONTRACT_CHARS}: keep only rules every task needs there and move detail that applies under a condition into a document linked from its signal table`);
     compare(source, mirrors, mirrorSource);
     for (const name of entries) validateSkill(path.join(source, 'skills', name));
     const depths = entries.map(name => [name, Math.max(...referenceDepths(path.join(source, 'skills', name)).values())]);

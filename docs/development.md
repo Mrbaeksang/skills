@@ -31,6 +31,8 @@ npm run smoke:install
 
 check는 스킬별 최대 참조 깊이를 출력하고 `MAX_REFERENCE_DEPTH`(현재 5)를 넘으면 실패합니다. 결정적인 기준은 SKILL.md에서 한 단계 안에 두고, 새 참조는 깊이를 늘리지 않는 위치에 연결합니다. 상한은 깊이를 줄인 뒤에만 낮춥니다.
 
+check는 `common/execution-contract.md`의 글자 수가 `MAX_CONTRACT_CHARS`를 넘어도 실패합니다. 거의 모든 진입점이 읽는 문서이므로 모든 작업에 적용되는 규칙과 신호 표만 두고, 조건이 있을 때만 필요한 세부는 표에서 연결한 `common/lenses/` 문서에 둡니다. 규칙을 더하려고 상한을 올리지 않으며, 본문을 줄인 뒤에만 낮춥니다.
+
 sync 결과를 diff로 검토하고 필요한 변경만 커밋합니다. 사용자 설치 경로를 생성물 목적지로 사용하지 않습니다. 과거 Python fixture와 연구 기록은 당시 실행 증거이며 현재 제작 도구의 의존성이 아닙니다.
 
 smoke:install은 격리된 임시 프로젝트에 실제 Skills CLI로 설치하고 포함 파일을 확인합니다. 모델 실행이나 browser 검증 성공을 의미하지 않습니다.
