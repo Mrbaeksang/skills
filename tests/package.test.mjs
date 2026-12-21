@@ -248,8 +248,9 @@ test('an edited generated copy is reported with the source to edit', t => {
 
 test('.ignore hides every generated copy from default searches and nothing else', () => {
   const listed = fs.readFileSync(path.join(root, '.ignore'), 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#'));
-  const shared = fs.readdirSync(path.join(root, 'common'), { withFileTypes: true }).map(entry => `/skills/*/references/${entry.name}${entry.isDirectory() ? '/' : ''}`);
-  assert.deepEqual(listed.sort(), ['/plugins/skills/', ...shared].sort(), 'List /plugins/skills/ and each common/ entry once in .ignore');
+  const shared = fs.readdirSync(path.join(root, 'common'), { withFileTypes: true }).map(entry => `**/references/${entry.name}${entry.isDirectory() ? '/' : ''}`);
+  // Patterns anchored at the root stop applying when a search names two folders (rg X skills common), so each one starts with **/.
+  assert.deepEqual(listed.sort(), ['**/plugins/skills/', ...shared].sort(), 'List **/plugins/skills/ and each common/ entry as **/references/<name> once in .ignore');
   for (const skill of fs.readdirSync(path.join(root, 'skills'))) {
     for (const [file, data] of files(path.join(root, 'skills', skill, 'references'))) {
       if (!fs.existsSync(path.join(root, 'common', file.split('/')[0]))) continue;

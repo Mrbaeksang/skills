@@ -40,9 +40,9 @@ node scripts/evaluate.mjs run CASE --host claude --model MODEL_ID --trials 3 --j
 node scripts/evaluate.mjs record 0.24.0 .artifacts/evals/CASE
 ```
 
-- `record`는 run 폴더의 판정을 사례별 한 줄로 모은다. 통과 횟수·시행 수, 호스트와 버전, 실행·판정 모델, check별 통과 횟수, 입력 hash가 남는다. trace·작업 폴더 경로·대화 원문은 넣지 않는다. 기록하지 않은 사례는 NOTRUN으로 적힌다.
+- `record`는 run 폴더의 판정을 사례별 한 줄로 모은다. 통과 횟수·시행 수, 호스트와 버전, 실행·판정 모델, 판정 출처(파일 관찰·trace·검토자·모델 판정), check별 통과 횟수, 입력 hash가 남는다. trace·작업 폴더 경로·대화 원문은 넣지 않는다. 기록하지 않은 사례는 NOTRUN으로 적힌다.
 - 한 번의 실행은 자주 뒤집힌다. 시행의 3분의 2 이상이 통과해야 그 사례가 PASS다.
-- 입력 hash는 사례 정의, fixture, 그 사례가 읽을 수 있는 스킬 폴더(routing은 전체 설명 목록과 기대 스킬, `catalog` 사례는 전체 스킬)로 만든다. 줄바꿈 차이는 무시한다. 셋 중 하나가 바뀌면 이전 판정은 NOTRUN으로 내려가고 `record`는 현재 내용과 다른 스킬로 실행한 run을 거절한다. 다음 버전의 기록은 입력이 그대로인 사례를 이전 기록에서 이어받는다(`carried`).
+- 입력 hash는 사례 정의, fixture, 그 사례가 읽을 수 있는 스킬 폴더(routing은 전체 설명 목록과 기대 스킬, `catalog` 사례는 전체 스킬)로 만든다. 줄바꿈 차이는 무시한다. 셋 중 하나가 바뀌면 이전 판정은 NOTRUN으로 내려간다. hash는 run을 준비할 때 계산해 run 폴더에 남기므로 `record`는 실행 뒤에 사례·fixture·스킬이 바뀐 run을 거절한다. 다음 버전의 기록은 입력이 그대로인 사례를 이전 기록에서 이어받는다(`carried`).
 - 회귀 세트는 case의 `"regression": true`다. 안정적으로 통과하는 것을 확인한 사례와, 고치지 못해 추적 중인 실패만 넣는다. 실패를 남겨 둘 때는 case에 `"known": "<이슈 URL>"`을 적는다.
 - `npm run check:release`는 배포 내용이 바뀌었을 때 현재 버전 기록에서 회귀 사례가 현재 입력으로 PASS이거나 `known`이 연결된 실패인지 본다. 기록 파일만 읽고 모델을 호출하지 않으므로 CI에서도 같은 검사가 돈다. 실패 메시지가 다시 실행할 명령을 알려 준다.
 

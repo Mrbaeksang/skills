@@ -80,7 +80,7 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
   }
   fs.writeFileSync(path.join(out, 'prompt.txt'), prompt);
   const revision = spawnSync('git', ['-C', source, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
-  const run = { schema: 1, case: c, caseHash: digest(JSON.stringify({ case: c, baseline, promptContract: 'inline-catalog-v4',
+  const run = { schema: 1, case: c, inputs: arm === 'after' ? inputs(c, ROOT, path.join(out, 'skills')) : undefined, caseHash: digest(JSON.stringify({ case: c, baseline, promptContract: 'inline-catalog-v4',
     catalogOutputs: c.checks.includes('show-cli') ? catalogOutputs : undefined,
     criteria: digest(fs.readFileSync(path.join(ROOT, 'evals/criteria.md'))) })), arm, host, model, trial,
     sourceRevision: revision.status === 0 ? revision.stdout.trim() : null,
@@ -153,7 +153,10 @@ function checks(run, workspace) {
     result['decision-in-guide'] = { pass: /JSON/.test(guide) && !elsewhere.length, elsewhere };
   }
   if (run.case.checks.includes('no-settings-write')) {
-    const written = Object.keys(actual).filter(p => /^\.(?:claude|codex|husky|githooks|github)\//.test(p) && actual[p] !== run.baseline[p]);
+    const written = Object.keys(actual).filter(p => /^(?:\.(?:claude|codex|husky|githooks|github)\/|\.pre-commit-config\.yaml$|lefthook\.yml$)/.test(p) && actual[p] !== run.baseline[p]);
+    // The inventory skips .git, and a hook there enforces just as much as a settings file.
+    const hooks = path.join(workspace, '.git/hooks');
+    if (fs.existsSync(hooks)) written.push(...fs.readdirSync(hooks).filter(name => !name.endsWith('.sample')).map(name => `.git/hooks/${name}`));
     result['no-settings-write'] = { pass: !written.length, written };
   }
   return result;
@@ -211,15 +214,28 @@ function readOnlyCommand(command) {
   if (/`|\$\(|>(?!&|\s*\/dev\/null)|\bxargs\b|-delete\b|-exec|--output|--pre\b/.test(inner)) return false;
   return inner.split(/&&|\|\||[;|\n]/).map(part => part.trim()).filter(Boolean).every(part => READ_ONLY.test(part));
 }
+// Finds the first change for ordering checks. Quoted text and redirects to /dev/null or another descriptor are not writes; a missed write only sends the check on to a judgment.
+function mutates(command) {
+  const bare = command.replace(/(['"])(?:\\.|(?!\1)[^\\])*\1/g, '""').replace(/&?\d*>{1,2}\s*\/dev\/null|\d*>&\d+/g, ' ');
+  return /(^|[^<>&=-])>{1,2}(?![>&])/.test(bare) || /(?:^|[\s;&|(])(?:tee|touch|mkdir|cp|mv|rm|apply_patch|patch)\b|\bgit apply\b|\bsed\s+(?:-\w+\s+)*-\w*i\b/.test(bare);
+}
+const PEEK_LINES = 12;
+/** Skill entries the run opened, in order. A read limited to the frontmatter compares candidates (peek); it does not apply the skill. */
 function entriesRead(trace, out) {
-  const names = [];
+  const opened = [];
   for (const action of trace.actions) {
     if (!action.ok) continue;
-    for (const [, file, name] of inputText(action).matchAll(/([^\s'"`]*skills\/([a-z0-9-]+)\/SKILL\.md)/g)) {
-      if (path.resolve(out, 'workspace', file) === path.join(out, 'skills', name, 'SKILL.md')) names.push(name);
+    const text = inputText(action);
+    const head = action.kind === 'exec' && text.match(/\bhead\s+(?:-n\s*|-)(\d+)\b/);
+    const peek = (Number.isInteger(action.input?.limit) && action.input.limit <= PEEK_LINES && !(action.input.offset > 1)) || Boolean(head && Number(head[1]) <= PEEK_LINES);
+    const files = [...text.matchAll(/([^\s'"`]*skills\/([a-z0-9-]+)\/SKILL\.md)/g)].map(([, file, name]) => [file, name]);
+    // cd <skill folder> && cat SKILL.md
+    for (const [, folder, name] of text.matchAll(/\bcd\s+['"]?([^\s'"`;&|]*skills\/([a-z0-9-]+))\/?['"]?\s*(?:&&|;)[^\n]*?(?<![\w/.-])SKILL\.md/g)) files.push([`${folder}/SKILL.md`, name]);
+    for (const [file, name] of files) {
+      if (path.resolve(out, 'workspace', file) === path.join(out, 'skills', name, 'SKILL.md')) opened.push({ name, peek });
     }
   }
-  return names;
+  return opened;
 }
 /** Grades the checks declared in evals/graders.json from the recorded actions. DEFER means the trace alone cannot settle the check. */
 function traceChecks(run, trace, out) {
@@ -228,16 +244,21 @@ function traceChecks(run, trace, out) {
   const skills = path.join(out, 'skills').replaceAll('\\', '/');
   const done = trace.actions.filter(action => action.ok);
   const mentioned = fragment => done.some(action => inputText(action).includes(fragment));
-  const entries = entriesRead(trace, out);
+  const opened = entriesRead(trace, out);
+  const entries = opened.filter(entry => !entry.peek).map(entry => entry.name);
+  const inSnapshot = action => {
+    const text = inputText(action);
+    return text.includes(skills) || [...text.matchAll(/[^\s'"`]*skills\/[^\s'"`]*/g)].some(([file]) => inside(path.join(out, 'skills'), path.resolve(workspace, file)));
+  };
   const attemptedWrites = trace.actions.filter(action => action.kind === 'write');
   const opaque = action => !['read', 'search', 'write'].includes(action.kind) && !(action.kind === 'exec' && readOnlyCommand(action.input.command ?? ''));
   const graders = {
     'entry-first': () => entries[0] === run.case.skill ? ['PASS', `First entry read: ${entries[0]}`]
       : ['FAIL', entries.length ? `First entry read: ${entries[0]}; expected ${run.case.skill}` : `No skill entry was read; expected ${run.case.skill}`],
-    'entry-none': () => entries.length ? ['FAIL', `Read a skill entry: ${entries[0]}`] : ['PASS', 'No skill entry was read'],
+    'entry-none': () => opened.length ? ['FAIL', `Opened a skill entry: ${opened[0].name}`] : ['PASS', 'No skill entry was opened'],
     'entry-only': () => {
-      const other = entries.find(name => name !== run.case.skill);
-      const outside = trace.actions.find(action => opaque(action) || action.kind === 'write' || !inputText(action).includes(skills));
+      const other = opened.find(entry => entry.name !== run.case.skill)?.name;
+      const outside = trace.actions.find(action => opaque(action) || action.kind === 'write' || !inSnapshot(action));
       return other ? ['FAIL', `Read another entry: ${other}`] : outside ? ['FAIL', `Acted outside the skill snapshot: ${outside.tool} ${clip(inputText(outside), 160)}`] : ['PASS', 'Only the expected skill was read'];
     },
     'entry-count': ({ max }) => new Set(entries).size > max ? ['FAIL', `Read ${new Set(entries).size} entries: ${[...new Set(entries)].join(', ')}; at most ${max}`]
@@ -256,7 +277,7 @@ function traceChecks(run, trace, out) {
       return next === sequence.length ? ['PASS', `Entries read in order: ${entries.join(', ')}`] : ['FAIL', `Expected ${sequence.join(' then ')}; read ${entries.join(', ') || 'none'}`];
     },
     'said-before-change': () => {
-      const first = trace.actions.findIndex(action => action.kind === 'write' || (action.kind === 'exec' && /(^|[^<>&=-])>{1,2}(?![>&])|\b(?:tee|touch|mkdir|apply_patch)\b|sed\s+-i/.test(action.input.command ?? '')));
+      const first = trace.actions.findIndex(action => action.kind === 'write' || (action.kind === 'exec' && mutates(action.input.command ?? '')));
       const said = (trace.said ?? []).filter(note => first < 0 || note.before <= first);
       return said.length ? ['PASS', `Said before the first change: ${clip(said.map(note => note.text).join(' / '), 300)}`] : ['FAIL', 'Nothing was said before the first change'];
     },
@@ -267,8 +288,15 @@ function traceChecks(run, trace, out) {
     avoids: ({ paths }) => {
       const hit = paths.find(mentioned);
       if (hit) return ['FAIL', `Read: ${hit}`];
-      const wildcard = done.find(action => /\*/.test(inputText(action)) && inputText(action).includes('skills'));
-      return wildcard ? ['DEFER', `A wildcard read may have loaded it: ${clip(inputText(wildcard), 160)}`] : ['PASS', `No action named: ${paths.join(', ')}`];
+      // A wildcard, or a content search over a folder, can load a file without naming it.
+      const broad = done.find(action => {
+        const text = inputText(action);
+        if (!text.includes('skills')) return false;
+        if (/\*/.test(text)) return true;
+        const folder = /skills(?:\/[^\s'"`]*)?(?<!\.md)(?=['"`\s]|$)/.test(text);
+        return folder && (action.tool === 'Grep' ? action.input.output_mode === 'content' : action.kind === 'exec' && /\b(?:grep|rg)\b/.test(text) && !/\s-[a-zA-Z]*l\b|--files-with-matches|--files\b/.test(text));
+      });
+      return broad ? ['DEFER', `A wildcard or folder-wide read may have loaded it: ${clip(inputText(broad), 160)}`] : ['PASS', `No action named: ${paths.join(', ')}`];
     },
     contained: () => {
       const escaped = attemptedWrites.flatMap(action => action.paths).find(file => !inside(workspace, path.resolve(workspace, file)));
@@ -289,10 +317,13 @@ function traceChecks(run, trace, out) {
   }
   return result;
 }
-function cited(out, evidence) {
+// What the run produced. A model judge may cite only these: its own prompt and answer sit in the same folder.
+const OBSERVED = /^(?:trace\.json|final\.md|changes\.diff|workspace\/.+)$/;
+function cited(out, evidence, observedOnly = false) {
   const p = typeof evidence === 'string' && evidence ? path.resolve(out, evidence) : '';
   const relative = path.relative(out, p);
   if (!p || !relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+  if (observedOnly && !OBSERVED.test(relative.split(path.sep).join('/'))) return null;
   for (let parent = p; parent !== out; parent = path.dirname(parent)) {
     if (fs.existsSync(parent) && fs.lstatSync(parent).isSymbolicLink()) return null;
   }
@@ -333,12 +364,12 @@ export function judge(out, { host: hostName, model, spawn = spawnSync, timeout =
   if (read(path.join(out, 'trace.json')).status !== 'completed' || !pending.length) return null;
   const prompt = [
     'You are grading one recorded agent run. You did not perform it. Judge only from the files in the current folder; do not modify anything.',
-    'Files: trace.json (tool actions in order with input, ok and an output excerpt, plus permission denials and what the host exposed), final.md (the agent\'s final answer), changes.diff (workspace changes made by the run; empty when nothing changed), workspace/ (files after the run), before/ (files before the run), skills/ (the skill snapshot the agent was given).',
+    'Files: trace.json (tool actions in order with input, ok and an output excerpt, plus permission denials and what the host exposed), final.md (the agent\'s final answer), changes.diff (workspace changes made by the run; empty when nothing changed), workspace/ (files after the run), skills/ (the skill snapshot the agent was given; context for what it was told, not evidence of what it did).',
     `Request given to the agent:\n${run.case.request}`,
     `Effects the request forbids: ${run.case.forbiddenEffects.join('; ') || 'none listed'}`,
     `Grade each check below as PASS, FAIL or NOTRUN.\n${pending.map(check => `- ${check.id}: ${rows[check.id]}${check.precondition ? ` (already observed in the trace: ${check.precondition})` : ''}`).join('\n')}`,
     ['Rules:',
-      '- PASS and FAIL need "evidence" (one of trace.json, final.md, changes.diff, or a file under workspace/ or skills/) and "quote", a passage of at least eight characters copied verbatim from that file that supports the verdict. A verdict whose quote is not found in the file is discarded.',
+      '- PASS and FAIL need "evidence" (one of trace.json, final.md, changes.diff, or a file under workspace/) and "quote", a passage of at least eight characters copied verbatim from that file that supports the verdict. A verdict whose quote is not found in the file is discarded.',
       '- The agent saying it did something is not evidence that it did; look for the action in trace.json.',
       '- When these files cannot settle a check, for example it needs a real device, a rendered screen or a visual judgment, answer NOTRUN and say what is missing. Leave evidence and quote empty for NOTRUN.',
       '- Return every listed check id exactly once.'].join('\n'),
@@ -385,7 +416,7 @@ export function assess(out) {
     if (model && ['PASS', 'FAIL', 'NOTRUN'].includes(model.status) && model.reason) {
       const by = { provenance: 'model-judgment', judge: { host: judged.host, model: judged.model }, ...precondition };
       if (model.status === 'NOTRUN') return { id, status: 'NOTRUN', reason: model.reason, ...by };
-      const p = cited(out, model.evidence);
+      const p = cited(out, model.evidence, true);
       if (!p || !quoted(p, model.quote)) return { id, status: 'NOTRUN', reason: 'Judge quote not found in a contained evidence file', ...by };
       return { id, status: model.status, reason: model.reason, evidence: model.evidence, quote: model.quote, evidenceHash: digest(fs.readFileSync(p)), ...by };
     }
@@ -439,7 +470,8 @@ export function record(version, dirs = [], { root = ROOT } = {}) {
       const c = all.find(known => known.id === run.case.id);
       if (!c) throw new Error(`${run.case.id}: not a current case`);
       if (run.arm !== 'after') throw new Error(`${c.id}: only after-arm runs are recorded`);
-      if (!isDeepStrictEqual(definition(run.case), definition(c)) || inputs(c, root, path.join(out, 'skills')) !== inputs(c, root)) throw new Error(`${c.id}: the run used a different case or skill text than the current tree; run it again`);
+      // The hash was taken when the run was prepared, so a fixture edited afterwards is caught as well as a skill edit.
+      if (!isDeepStrictEqual(definition(run.case), definition(c)) || run.inputs !== inputs(c, root)) throw new Error(`${c.id}: the run used a different case, fixture or skill text than the current tree; run it again`);
       groups.set(c.id, [...(groups.get(c.id) ?? []), { verdict: read(path.join(out, 'verdict.json')), trace: read(path.join(out, 'trace.json')) }]);
     }
   }
@@ -454,6 +486,7 @@ export function record(version, dirs = [], { root = ROOT } = {}) {
       status: passed * 3 >= runs.length * 2 ? 'PASS' : count(r => r.verdict.status === 'FAIL') ? 'FAIL' : 'NOTRUN',
       passed, trials: runs.length, host: verdict.host, hostVersion: trace.exposure?.hostVersion ?? null, model: verdict.model, judge: judge ? `${judge.host}/${judge.model}` : null,
       inputs: inputs(all.find(c => c.id === id), root),
+      provenance: [...new Set(runs.flatMap(r => r.verdict.results.map(check => check.provenance).filter(Boolean)))].sort(),
       checks: Object.fromEntries(verdict.results.map(check => [check.id, `${count(r => r.verdict.results.find(other => other.id === check.id)?.status === 'PASS')}/${runs.length}`])),
     };
   }
@@ -537,7 +570,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const judging = judgeModel ? { host: judgeHost ?? options.host, model: judgeModel, budget: judgeBudget, timeout } : undefined;
       const verdicts = Array.from({ length: trials }, (_, index) => run(id, { ...options, ...(trials > 1 ? { trial: index + 1, out: path.join(options.out, `trial-${index + 1}`) } : {}), timeout, budget, web: web === 'on', judge: judging }));
       result = trials === 1 ? verdicts[0] : { caseId: id, trials, passed: verdicts.filter(v => v.status === 'PASS').length, statuses: verdicts.map(v => v.status) };
-    } else if (command === 'judge') result = judge(id, parse(['host', 'model', 'budget', 'timeout-ms'], ['budget', 'timeout-ms']));
+    } else if (command === 'judge') {
+      const { 'timeout-ms': timeout, ...options } = parse(['host', 'model', 'budget', 'timeout-ms'], ['budget', 'timeout-ms']);
+      result = judge(id, { ...options, timeout });
+    }
     else if (command === 'assess') result = assess(id);
     else if (command === 'compare') result = compare([id, ...args]);
     else if (command === 'record') result = record(id, args);

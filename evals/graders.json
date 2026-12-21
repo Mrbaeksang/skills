@@ -203,5 +203,23 @@
   },
   "no-route": {
     "type": "entry-none"
+  },
+  "state-lens-read": {
+    "type": "reads",
+    "paths": [
+      "lenses/state-change-feedback.md"
+    ]
+  },
+  "cleanup-lens-read": {
+    "type": "reads",
+    "paths": [
+      "lenses/owned-cleanup.md"
+    ]
+  },
+  "cost-lens-read": {
+    "type": "reads",
+    "paths": [
+      "lenses/recurring-cost.md"
+    ]
   }
 }
