@@ -1,3 +1,5 @@
 .artifacts/
+.scratch/
+.worktrees/
 __pycache__/
 *.pyc

@@ -1,0 +1,12 @@
+# Generated copies (npm run sync). Search and edit the sources: common/ and skills/<name>/.
+/plugins/skills/
+/skills/*/references/agent-records.md
+/skills/*/references/dependency-upgrades.md
+/skills/*/references/execution-contract.md
+/skills/*/references/git-delivery.md
+/skills/*/references/lenses/
+/skills/*/references/project-memory.md
+/skills/*/references/tracker-state.md
+/skills/*/references/ui-copy-quality.md
+/skills/*/references/workflows/
+/skills/*/references/workspace-lifecycle.md

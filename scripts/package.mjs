@@ -176,12 +176,13 @@ function plan(source) {
   }
   return { entries, mirrors, plugin, retired, shared };
 }
-function compare(root, expected, exact = false) {
+// Generated copies are never the place to edit; the error names the file to change instead.
+function compare(root, expected, sourceOf, exact = false) {
   const actual = exact ? files(root) : null;
   for (const [file, data] of expected) {
     const target = path.join(root, file);
     noLinks(target);
-    if (!exists(target) || !bytes(target).equals(data)) throw new Error(`Generated file missing or stale: ${target}; run npm run sync`);
+    if (!exists(target) || !bytes(target).equals(data)) throw new Error(`Generated file missing or stale: ${target}; it is a copy of ${sourceOf(file)}: edit that source, then run npm run sync`);
   }
   if (actual && [...actual.keys()].some(file => !expected.has(file))) throw new Error(`Unexpected generated bundle file in ${root}; review manually`);
 }
@@ -210,6 +211,13 @@ export function run(command, source = ROOT, destination) {
   source = path.resolve(source);
   const { entries, mirrors, plugin, retired, shared } = plan(source);
   const shipping = path.join(source, 'plugins/skills');
+  const mirrorSource = file => file.replace(/^skills\/[^/]+\/references\//, 'common/');
+  const bundleSource = file => {
+    const reference = file.match(/^skills\/[^/]+\/references\/(.+)$/);
+    if (reference && shared.has(reference[1])) return `common/${reference[1]}`;
+    const manifest = file.match(/^\.(codex|claude)-plugin\/plugin\.json$/);
+    return manifest ? `adapters/${manifest[1]}/plugin.json` : file === 'README.md' ? 'adapters/README.md' : file;
+  };
   if (command === 'sync') {
     // Only known generated paths may change; preserve unexpected user files.
     for (const [file, data] of files(shipping)) {
@@ -225,19 +233,19 @@ export function run(command, source = ROOT, destination) {
     write(shipping, plugin);
   } else if (command === 'check') {
     if (retired.length) throw new Error('Unused shared references remain; run npm run sync');
-    compare(source, mirrors);
+    compare(source, mirrors, mirrorSource);
     for (const name of entries) validateSkill(path.join(source, 'skills', name));
     const depths = entries.map(name => [name, Math.max(...referenceDepths(path.join(source, 'skills', name)).values())]);
     const deep = depths.filter(([, max]) => max > MAX_REFERENCE_DEPTH);
     if (deep.length) throw new Error(`Reference depth above ${MAX_REFERENCE_DEPTH}: ${deep.map(([n, d]) => `${n}=${d}`).join(', ')}`);
     console.log(`reference depth: ${depths.map(([n, d]) => `${n}=${d}`).join(' ')}`);
-    compare(shipping, plugin, true);
+    compare(shipping, plugin, bundleSource, true);
   } else if (command === 'bundle') {
     if (!destination) throw new Error('bundle requires --dest');
     destination = path.resolve(destination);
     noLinks(destination);
     if (exists(destination)) throw new Error('Bundle destination exists; existing files preserved');
-    compare(source, mirrors);
+    compare(source, mirrors, mirrorSource);
     write(destination, plugin);
   } else throw new Error(`Unknown command: ${command}. Use check, sync, or bundle.`);
   return entries.length;

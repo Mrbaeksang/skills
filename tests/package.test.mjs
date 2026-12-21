@@ -223,3 +223,30 @@ test('reference depth stays bounded and the UI quality bar sits one link from UI
     assert.equal(referenceDepths(path.join(root, 'skills', name)).get('references/workflows/ui-quality-bar.md'), 1, name);
   }
 });
+
+test('an edited generated copy is reported with the source to edit', t => {
+  const source = fixture(t);
+  assert.equal(cli('sync', source).status, 0);
+  const mirror = path.join(source, 'skills/build/references/execution-contract.md');
+  fs.appendFileSync(mirror, '\nEdited the copy.\n');
+  assert.match(cli('check', source).stderr, /execution-contract\.md; it is a copy of common\/execution-contract\.md: edit that source, then run npm run sync/);
+  assert.equal(cli('sync', source).status, 0);
+  fs.appendFileSync(path.join(source, 'plugins/skills/skills/build/SKILL.md'), '\nEdited the bundle.\n');
+  assert.match(cli('check', source).stderr, /it is a copy of skills\/build\/SKILL\.md: edit that source/);
+  assert.equal(cli('sync', source).status, 0);
+  fs.appendFileSync(path.join(source, 'plugins/skills/skills/build/references/workflows/verify.md'), '\nEdited the bundle.\n');
+  assert.match(cli('check', source).stderr, /it is a copy of common\/workflows\/verify\.md: edit that source/);
+});
+
+test('.ignore hides every generated copy from default searches and nothing else', () => {
+  const listed = fs.readFileSync(path.join(root, '.ignore'), 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+  const shared = fs.readdirSync(path.join(root, 'common'), { withFileTypes: true }).map(entry => `/skills/*/references/${entry.name}${entry.isDirectory() ? '/' : ''}`);
+  assert.deepEqual(listed.sort(), ['/plugins/skills/', ...shared].sort(), 'List /plugins/skills/ and each common/ entry once in .ignore');
+  for (const skill of fs.readdirSync(path.join(root, 'skills'))) {
+    for (const [file, data] of files(path.join(root, 'skills', skill, 'references'))) {
+      if (!fs.existsSync(path.join(root, 'common', file.split('/')[0]))) continue;
+      assert.ok(fs.existsSync(path.join(root, 'common', file)) && data.equals(fs.readFileSync(path.join(root, 'common', file))),
+        `skills/${skill}/references/${file} is hidden from search but is not a copy of common/${file}; move it or rename it`);
+    }
+  }
+});
