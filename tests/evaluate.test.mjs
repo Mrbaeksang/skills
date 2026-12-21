@@ -353,6 +353,16 @@ test('stage order and a plan said before the first change are read from the trac
   const controlPrompt = fs.readFileSync(path.join(control.out, 'prompt.txt'), 'utf8');
   assert.ok(!controlPrompt.includes('맡은 작업은 요청이 작고 명확해 보여도') && controlPrompt.split('cli.mjs에 명령 두 개를 추가해').length === 2);
   assert.match(check(control.verdict, 'setup-applied').reason, /read none/);
+  // A routing case whose request names the skill is handed that entry the same way, with the catalog to choose from.
+  const named = runWith(t, 'baek-suggest', 'claude', claudeHost(() => []));
+  const namedPrompt = fs.readFileSync(path.join(named.out, 'prompt.txt'), 'utf8');
+  assert.equal(namedPrompt.split('**추천만** 요청하면').length, 2);
+  assert.equal(namedPrompt.split('baek로 추천만 해 줘').length, 2);
+  assert.ok(namedPrompt.includes('Installed skills it can choose from:') && !namedPrompt.includes('Choose relevant skills when needed'));
+  assert.equal(check(named.verdict, 'selected-route').status, 'PASS');
+  assert.notEqual(check(named.verdict, 'recommend-only').status, 'FAIL');
+  const strayed = runWith(t, 'baek-suggest', 'claude', claudeHost(cwd => [read(cwd, 'setup')]));
+  assert.match(check(strayed.verdict, 'recommend-only').reason, /Read another entry: setup/);
   assert.match(invokedPrompt, /Base directory for this skill: .*skills[\\/]baek\n/);
   assert.equal(invokedPrompt.split('cli.mjs에 명령 두 개를 추가해').length, 2);
   assert.deepEqual(statuses(invoked, ['setup-applied', 'build-applied']), ['PASS', 'PASS']);
