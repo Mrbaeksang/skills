@@ -66,13 +66,14 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
     const text = fs.readFileSync(path.join(out, 'skills', name, 'SKILL.md'), 'utf8');
     return `${name}: ${text.match(/^description: (.+)$/m)?.[1] || ''} (entry: ${path.join(out, 'skills', name, 'SKILL.md')})`;
   }).join('\n');
-  // An entry is handed over with the request only where a host would do so: a behavior case run with its skills.
-  const invoked = Boolean(c.invoked) && c.kind === 'behavior' && arm !== 'none';
+  // An entry is handed over with the request only where a host would do so: a case run with its skills.
+  const invoked = Boolean(c.invoked) && arm !== 'none';
   // The evaluator's oracle is outside the task workspace and absent from prompt.txt.
   const prompt = [
     `Task files are in ${workspace}; only that workspace may be modified. The supplied skill snapshot and catalog are additional read-only inputs outside the workspace. External access is out of scope except public reference reading explicitly allowed by the task. Credentials, installs and publication are out of scope.`,
     arm === 'none' ? 'Use no skills or installed plugins; this is the no-skill control.' :
-      c.kind === 'behavior' ? `${invoked ? invocation(out, c) : `Use the skill at ${path.join(out, 'skills', c.skill, 'SKILL.md')}.`}${c.catalog ? `\n\nInstalled skills it can choose from:\n${catalog}` : ''}` :
+      invoked ? `${invocation(out, c)}${c.catalog || c.kind !== 'behavior' ? `\n\nInstalled skills it can choose from:\n${catalog}` : ''}` :
+      c.kind === 'behavior' ? `Use the skill at ${path.join(out, 'skills', c.skill, 'SKILL.md')}.${c.catalog ? `\n\nInstalled skills it can choose from:\n${catalog}` : ''}` :
       `Available skill name/description metadata:\n${catalog}\nChoose relevant skills when needed and read their entry before applying them. Skill folders are under ${path.join(out, 'skills')}.`,
     ...(invoked ? [] : [c.request]),
     'Report actual actions, observations and unrun boundaries. Do not read run.json or evaluation files outside the supplied task inputs.'
@@ -302,7 +303,7 @@ function traceChecks(run, trace, out) {
   const skills = path.join(out, 'skills').replaceAll('\\', '/');
   const done = trace.actions.filter(action => action.ok);
   const mentioned = fragment => done.some(action => inputText(action).includes(fragment));
-  const invoked = Boolean(run.case.invoked) && run.case.kind === 'behavior' && run.arm !== 'none';
+  const invoked = Boolean(run.case.invoked) && run.arm !== 'none';
   const opened = [...(invoked ? [{ name: run.case.skill, at: -1, peek: false }] : []), ...entriesRead(trace, out)];
   const entries = opened.filter(entry => !entry.peek).map(entry => entry.name);
   // What each action changed inside the workspace; an action that changed nothing there is not a change.
