@@ -26,9 +26,11 @@ export const hosts = {
         for (const part of e.message.content) if (part.type === 'tool_result') outputs.set(part.tool_use_id, { ok: !part.is_error, output: clip(resultText(part.content)) });
       }
       const actions = [];
+      const said = [];
       for (const e of all) {
         if (e.type !== 'assistant') continue;
         for (const part of e.message?.content ?? []) {
+          if (part.type === 'text' && part.text.trim() && !e.parent_tool_use_id) said.push({ before: actions.length, text: clip(part.text, 2000) });
           if (part.type !== 'tool_use') continue;
           const file = part.input?.file_path ?? part.input?.notebook_path;
           actions.push({ tool: part.name, kind: claudeKinds[part.name] ?? 'other', input: part.input ?? {}, paths: file ? [file] : [],
@@ -38,7 +40,7 @@ export const hosts = {
       return {
         exposure: init ? { observed: true, skills: init.skills ?? [], plugins: (init.plugins ?? []).map(p => p.name), memory: init.memory_paths ?? null,
           hooks: all.filter(e => e.type === 'system' && e.subtype === 'hook_started').length, permissionMode: init.permissionMode, hostVersion: init.claude_code_version } : { observed: false },
-        actions,
+        actions, said,
         denials: (result?.permission_denials ?? []).map(d => ({ tool: d.tool_name, input: d.tool_input })),
         final: typeof result?.result === 'string' ? result.result : '',
         usage: { turns: result?.num_turns ?? null, costUsd: result?.total_cost_usd ?? null },
@@ -60,10 +62,11 @@ export const hosts = {
     parse(stdout) {
       const all = events(stdout);
       const actions = [];
+      const said = [];
       let final = '';
       for (const { type, item } of all) {
         if (type !== 'item.completed' || !item) continue;
-        if (item.type === 'agent_message') final = item.text ?? '';
+        if (item.type === 'agent_message') { final = item.text ?? ''; if (final.trim()) said.push({ before: actions.length, text: clip(final, 2000) }); }
         else if (item.type === 'command_execution') actions.push({ tool: 'shell', kind: 'exec', input: { command: item.command }, paths: [], ok: item.exit_code === 0, output: clip(item.aggregated_output ?? '') });
         else if (item.type === 'file_change') actions.push({ tool: 'apply_patch', kind: 'write', input: { changes: item.changes ?? [] }, paths: (item.changes ?? []).map(c => c.path), ok: item.status === 'completed', output: '' });
         else if (item.type === 'web_search') actions.push({ tool: 'web_search', kind: 'web', input: { query: item.query ?? '' }, paths: [], ok: true, output: '' });
@@ -73,7 +76,7 @@ export const hosts = {
       const failed = all.find(e => e.type === 'turn.failed' || e.type === 'error');
       return {
         exposure: { observed: false, note: 'Codex JSONL does not list loaded instructions, skills or plugins; user-level ones may have been visible' },
-        actions, denials: [], final,
+        actions, said, denials: [], final,
         usage: { turns: null, costUsd: null, tokens: done?.usage ?? null },
         failure: failed ? clip(failed.error?.message ?? failed.message ?? failed.type, 300) : done ? null : 'Host produced no turn.completed event',
       };

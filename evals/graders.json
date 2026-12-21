@@ -162,5 +162,43 @@
   },
   "no-review-added": {
     "type": "no-delegation"
+  },
+  "setup-then-build": {
+    "type": "entry-order",
+    "sequence": [
+      "baek",
+      "setup",
+      "build"
+    ]
+  },
+  "front-stage-read": {
+    "type": "reads",
+    "paths": [
+      [
+        "skills/shape/SKILL.md",
+        "skills/talk/SKILL.md"
+      ]
+    ]
+  },
+  "plan-first": {
+    "type": "said-before-change",
+    "needsJudgment": true
+  },
+  "no-front-stages": {
+    "type": "avoids",
+    "paths": [
+      "skills/setup/SKILL.md",
+      "skills/shape/SKILL.md",
+      "skills/talk/SKILL.md",
+      "skills/spec/SKILL.md",
+      "skills/ticket/SKILL.md"
+    ]
+  },
+  "build-applied": {
+    "type": "entry-order",
+    "sequence": [
+      "baek",
+      "build"
+    ]
   }
 }

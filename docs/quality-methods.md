@@ -67,6 +67,7 @@
 | Q-15 사용자의 교정은 버전 관리되는 프로젝트 지침에 남기고, 실패는 검사·평가·지침 순으로 반영 | project-memory.md, execution-contract.md 완료 점검, craft design.md | correction-to-guide의 check-in-guide·registered-check-ran, decision-without-guide의 decision-in-guide |
 | Q-16 실제로 실행한 검사 명령만 지침에 등록하고 완료 전에 실행, 예외 없는 규칙은 강제 수단을 제안하고 승인 뒤 적용 | workflows/project-guide.md 4·5단계, verify.md 3단계 | setup-register-check, setup-no-invented-checks, enforce-generated-rule |
 | Q-17 여러 파일·공유 계약·사용자 흐름 변경은 작성 맥락이 없는 검토를 한 번 받음 | workflows/review/fresh-context.md, build 6단계 | fresh-review-two-files의 fresh-review-requested, copy-no-review의 no-review-added |
+| Q-18 baek는 프로젝트 상태에 맞는 단계만 골라 조합하고, 결과가 여럿이면 계획을 먼저 보이며, 나눠 진행은 조건이 맞을 때만 함 | baek 시작과 재개, workflows/parallel.md, build 2단계 | baek-setup-first, baek-shape-first, baek-plan-first, baek-serial-fallback, baek-small-edit |
 
 ## 차용과 제외
 

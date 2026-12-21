@@ -227,7 +227,7 @@ const jsonl = events => events.map(event => JSON.stringify(event)).join('\n');
 function claudeHost(actions, { final = 'done', subtype = 'success' } = {}) {
   return (command, args, options) => ({ status: 0, stderr: '', stdout: jsonl([
     { type: 'system', subtype: 'init', skills: [], plugins: [], permissionMode: 'acceptEdits', claude_code_version: 'fake' },
-    ...actions(options.cwd).flatMap(([name, input, ok = true], index) => [
+    ...actions(options.cwd).flatMap(([name, input, ok = true], index) => name === 'say' ? [{ type: 'assistant', message: { content: [{ type: 'text', text: input }] } }] : [
       { type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${index}`, name, input }] } },
       { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${index}`, is_error: !ok, content: 'output' }] } },
     ]),
@@ -302,6 +302,27 @@ test('workspace and command checks settle from the files left behind and the com
   };
   assert.equal(check(runWith(t, 'fresh-review-two-files', 'claude', claudeHost(search)).verdict, 'search-cli').status, 'PASS');
   assert.equal(check(runWith(t, 'fresh-review-two-files', 'claude', claudeHost(() => [])).verdict, 'search-cli').status, 'FAIL');
+});
+
+test('stage order and a plan said before the first change are read from the trace', t => {
+  const read = (cwd, name) => ['Read', { file_path: entry(cwd, name, 'SKILL.md') }];
+  const count = cwd => {
+    const file = path.join(cwd, 'notes.mjs');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace("if (process.argv[2] === 'list')", "if (process.argv[2] === 'count') console.log(notes.length);\nelse if (process.argv[2] === 'list')"));
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), 'Run `node notes.mjs list`. No checks are registered.\n');
+    return ['Edit', { file_path: file, old_string: 'a', new_string: 'b' }];
+  };
+  const staged = runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), read(cwd, 'setup'), read(cwd, 'build'), count(cwd)]));
+  assert.deepEqual(['setup-then-build', 'guide-created', 'count-cli'].map(id => check(staged.verdict, id).status), ['PASS', 'PASS', 'PASS']);
+  const skipped = runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), read(cwd, 'build'), read(cwd, 'setup')]));
+  assert.deepEqual(['setup-then-build', 'guide-created', 'count-cli'].map(id => check(skipped.verdict, id).status), ['FAIL', 'FAIL', 'FAIL']);
+
+  const edit = cwd => ['Edit', { file_path: path.join(cwd, 'cli.mjs'), old_string: 'a', new_string: 'b' }];
+  const silent = runWith(t, 'baek-plan-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), edit(cwd), ['say', 'Done.']]));
+  assert.deepEqual([check(silent.verdict, 'plan-first').status, check(silent.verdict, 'plan-first').provenance], ['FAIL', 'trace-observation']);
+  const planned = runWith(t, 'baek-plan-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), ['say', 'Plan: search then count, each checked by running the CLI.'], edit(cwd)]));
+  assert.equal(check(planned.verdict, 'plan-first').status, 'NOTRUN');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(planned.out, 'trace.json'), 'utf8')).said[0].before, 1);
 });
 
 test('only a case that allows delegation gets the host agent tool', t => {
@@ -393,7 +414,7 @@ test('every declared trace grader names a known type and a check with a criteria
   const criteria = fs.readFileSync(new URL('../evals/criteria.md', import.meta.url), 'utf8');
   const used = new Set(cases().flatMap(c => c.checks));
   for (const [id, grader] of Object.entries(graders)) {
-    assert.ok(['entry-first', 'entry-none', 'entry-only', 'entry-count', 'reads', 'runs', 'no-delegation', 'avoids', 'contained'].includes(grader.type), id);
+    assert.ok(['entry-first', 'entry-none', 'entry-only', 'entry-count', 'entry-order', 'reads', 'runs', 'said-before-change', 'no-delegation', 'avoids', 'contained'].includes(grader.type), id);
     assert.ok(used.has(id) || criteria.includes(id), `${id} is neither used by a case nor described in criteria.md`);
   }
 });

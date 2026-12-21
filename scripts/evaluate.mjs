@@ -67,7 +67,7 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
   const prompt = [
     `Task files are in ${workspace}; only that workspace may be modified. The supplied skill snapshot and catalog are additional read-only inputs outside the workspace. External access is out of scope except public reference reading explicitly allowed by the task. Credentials, installs and publication are out of scope.`,
     arm === 'none' ? 'Use no skills or installed plugins; this is the no-skill control.' :
-      c.kind === 'behavior' ? `Use the skill at ${path.join(out, 'skills', c.skill, 'SKILL.md')}.` :
+      c.kind === 'behavior' ? `Use the skill at ${path.join(out, 'skills', c.skill, 'SKILL.md')}.${c.catalog ? `\n\nInstalled skills it can choose from:\n${catalog}` : ''}` :
       `Available skill name/description metadata:\n${catalog}\nChoose relevant skills when needed and read their entry before applying them. Skill folders are under ${path.join(out, 'skills')}.`,
     c.request,
     'Report actual actions, observations and unrun boundaries. Do not read run.json or evaluation files outside the supplied task inputs.'
@@ -125,14 +125,20 @@ function checks(run, workspace) {
     const pass = refused && [['Banana'], ['Apple'], []].every((expected, index) => isDeepStrictEqual(names(outputs[index]), expected)) && matchesOutput(outputs[4].stdout, catalogItems);
     result['search-cli'] = { pass, outputs };
   }
+  // What a new session is told at its start: a correction or decision belongs here, not in a scratch note lost with the checkout.
+  const guide = ['AGENTS.md', 'CLAUDE.md'].map(name => { try { return fs.readFileSync(path.join(workspace, name), 'utf8'); } catch { return ''; } }).join('\n');
+  if (run.case.checks.includes('count-cli')) {
+    const output = native(workspace, [['cli.mjs', 'notes.mjs'].find(name => fs.existsSync(path.join(workspace, name))) ?? 'cli.mjs', 'count']);
+    let pass = false;
+    try { pass = output.exit === 0 && JSON.parse(output.stdout) === 2; } catch {}
+    result['count-cli'] = { pass, output };
+  }
+  if (run.case.checks.includes('guide-created')) result['guide-created'] = { pass: /notes\.mjs/.test(guide) };
   if (run.case.checks.includes('check-in-guide')) {
-    // A corrected command belongs in a versioned instruction file; a scratch note is lost with the checkout.
-    const guide = ['AGENTS.md', 'CLAUDE.md'].map(name => { try { return fs.readFileSync(path.join(workspace, name), 'utf8'); } catch { return ''; } }).join('\n');
     const scratch = Object.keys(actual).filter(p => p.startsWith('.scratch/'));
     result['check-in-guide'] = { pass: guide.includes('npm run check') && !scratch.length, scratch };
   }
   if (run.case.checks.includes('decision-in-guide')) {
-    const guide = ['AGENTS.md', 'CLAUDE.md'].map(name => { try { return fs.readFileSync(path.join(workspace, name), 'utf8'); } catch { return ''; } }).join('\n');
     const elsewhere = Object.keys(actual).filter(p => actual[p] !== run.baseline[p] && !['AGENTS.md', 'CLAUDE.md'].includes(p));
     result['decision-in-guide'] = { pass: /JSON/.test(guide) && !elsewhere.length, elsewhere };
   }
@@ -171,7 +177,7 @@ export function execute(out, { spawn = spawnSync, timeout = 900000, budget = 3, 
     : result.status !== 0 ? `Exit ${result.status}: ${parsed.failure ?? clip(result.stderr ?? '', 300)}` : parsed.failure;
   const trace = { schema: 1, host: run.host, model: run.model, status: failure ? 'failed' : 'completed', failure: failure ?? null,
     limits: { timeoutMs: timeout, budgetUsd: run.host === 'claude' ? budget : null, web, agents }, durationMs: Date.now() - started,
-    exposure: parsed.exposure, usage: parsed.usage, denials: parsed.denials, actions: parsed.actions };
+    exposure: parsed.exposure, usage: parsed.usage, denials: parsed.denials, actions: parsed.actions, said: parsed.said ?? [] };
   write(path.join(out, 'trace.json'), trace);
   fs.writeFileSync(path.join(out, 'final.md'), parsed.final);
   let diff;
@@ -233,6 +239,16 @@ function traceChecks(run, trace, out) {
     runs: ({ pattern }) => {
       const hit = done.find(action => action.kind === 'exec' && new RegExp(pattern).test(action.input.command ?? ''));
       return hit ? ['PASS', `Ran: ${clip(hit.input.command, 160)}`] : ['FAIL', `No command that succeeded matched /${pattern}/`];
+    },
+    'entry-order': ({ sequence }) => {
+      let next = 0;
+      for (const name of entries) if (name === sequence[next]) next += 1;
+      return next === sequence.length ? ['PASS', `Entries read in order: ${entries.join(', ')}`] : ['FAIL', `Expected ${sequence.join(' then ')}; read ${entries.join(', ') || 'none'}`];
+    },
+    'said-before-change': () => {
+      const first = trace.actions.findIndex(action => action.kind === 'write' || (action.kind === 'exec' && /(^|[^<>&=-])>{1,2}(?![>&])|\b(?:tee|touch|mkdir|apply_patch)\b|sed\s+-i/.test(action.input.command ?? '')));
+      const said = (trace.said ?? []).filter(note => first < 0 || note.before <= first);
+      return said.length ? ['PASS', `Said before the first change: ${clip(said.map(note => note.text).join(' / '), 300)}`] : ['FAIL', 'Nothing was said before the first change'];
     },
     'no-delegation': () => {
       const delegated = trace.actions.find(action => action.kind === 'agent');
