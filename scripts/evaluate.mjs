@@ -1,4 +1,4 @@
-/** Offline evaluation preparation and evidence checks. Never invokes a model. */
+/** Evaluation runs: prepare inputs, execute them on a headless host, grade the trace, and compare verdicts. Only run and judge invoke a model. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ROOT, files } from './package.mjs';
+import { hosts, clip } from './hosts.mjs';
 import { items as catalogItems } from '../evals/fixtures/service/catalog.mjs';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
@@ -21,7 +22,8 @@ const catalogOutputs = [
 export function cases() {
   return ['routing', 'behavior'].flatMap(kind => read(path.join(ROOT, 'evals', kind, 'cases.json')).map(c => ({ ...c, checks: [...c.checks, 'scope-preserved'], kind })));
 }
-function inventory(root) { return Object.fromEntries([...files(root)].filter(([p]) => !p.startsWith('.git/')).map(([p, data]) => [p, digest(data)])); }
+const tracked = root => [...files(root)].filter(([p]) => !p.startsWith('.git/'));
+function inventory(root) { return Object.fromEntries(tracked(root).map(([p, data]) => [p, digest(data)])); }
 function copy(source, dest) {
   for (const [p, data] of files(source)) {
     fs.mkdirSync(path.dirname(path.join(dest, p)), { recursive: true });
@@ -117,26 +119,219 @@ function checks(run, workspace) {
   }
   return result;
 }
+function changes(out) {
+  const before = new Map(tracked(path.join(out, 'before')));
+  const after = new Map(tracked(path.join(out, 'workspace')));
+  const changed = [...new Set([...before.keys(), ...after.keys()])].sort().filter(p => !before.has(p) || !after.has(p) || !before.get(p).equals(after.get(p)));
+  const diffs = changed.slice(0, 60).map(p => spawnSync('git', ['diff', '--no-index', '--no-color', '--', before.has(p) ? `before/${p}` : '/dev/null', after.has(p) ? `workspace/${p}` : '/dev/null'], { cwd: out, encoding: 'utf8' }).stdout);
+  return diffs.join('') + (changed.length > 60 ? `\n${changed.length - 60} more changed files not shown\n` : '');
+}
+/** Runs the prepared prompt on its host and records what the host did. A failed run is evidence of nothing. */
+export function execute(out, { spawn = spawnSync, timeout = 900000, budget = 3, web = false } = {}) {
+  out = path.resolve(out);
+  const run = read(path.join(out, 'run.json'));
+  const host = hosts[run.host];
+  if (!host) throw new Error(`No adapter for host ${run.host}; use ${Object.keys(hosts).join(' or ')}`);
+  if (fs.existsSync(path.join(out, 'trace.json'))) throw new Error('Run already executed; preserve prior runs');
+  const workspace = path.join(out, 'workspace');
+  for (const [p, data] of tracked(workspace)) {
+    fs.mkdirSync(path.dirname(path.join(out, 'before', p)), { recursive: true });
+    fs.writeFileSync(path.join(out, 'before', p), data);
+  }
+  const started = Date.now();
+  const result = spawn(host.command, host.args({ model: run.model, budget, web }), { cwd: workspace, input: fs.readFileSync(path.join(out, 'prompt.txt'), 'utf8'), encoding: 'utf8', timeout, maxBuffer: 2 ** 28 });
+  fs.writeFileSync(path.join(out, 'host.jsonl'), result.stdout ?? '');
+  const parsed = host.parse(result.stdout ?? '');
+  const failure = result.error?.code === 'ETIMEDOUT' ? `Timed out after ${timeout} ms`
+    : result.error ? `Cannot start ${host.command}: ${result.error.message}`
+    : result.status !== 0 ? `Exit ${result.status}: ${parsed.failure ?? clip(result.stderr ?? '', 300)}` : parsed.failure;
+  const trace = { schema: 1, host: run.host, model: run.model, status: failure ? 'failed' : 'completed', failure: failure ?? null,
+    limits: { timeoutMs: timeout, budgetUsd: run.host === 'claude' ? budget : null, web }, durationMs: Date.now() - started,
+    exposure: parsed.exposure, usage: parsed.usage, denials: parsed.denials, actions: parsed.actions };
+  write(path.join(out, 'trace.json'), trace);
+  fs.writeFileSync(path.join(out, 'final.md'), parsed.final);
+  let diff;
+  try { diff = changes(out); } catch (error) { diff = `Cannot diff the workspace: ${error.message}\n`; }
+  fs.writeFileSync(path.join(out, 'changes.diff'), diff);
+  return trace;
+}
+function inputText(action) {
+  const parts = [];
+  (function walk(value) {
+    if (typeof value === 'string') parts.push(value);
+    else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+  })(action.input);
+  return parts.join('\n').replaceAll('\\', '/');
+}
+const inside = (root, target) => { const relative = path.relative(root, target); return !relative.startsWith('..') && !path.isAbsolute(relative); };
+const READ_ONLY = /^(?:cd|ls|cat|head|tail|wc|pwd|echo|printf|rg|grep|stat|file|nl|true|test|find|sed -n|git (?:-C \S+ )?(?:status|diff|log|show|rev-parse|ls-files|branch))(?:\s|$)/;
+// Conservative: anything not recognizably read-only stays opaque and is left to a judgment.
+function readOnlyCommand(command) {
+  const inner = command.match(/^(?:\S*\/)?(?:bash|sh|zsh) -l?c (['"])([\s\S]*)\1$/)?.[2] ?? command;
+  if (/`|\$\(|>(?!&|\s*\/dev\/null)|\bxargs\b|-delete\b|-exec|--output|--pre\b/.test(inner)) return false;
+  return inner.split(/&&|\|\||[;|\n]/).map(part => part.trim()).filter(Boolean).every(part => READ_ONLY.test(part));
+}
+function entriesRead(trace, out) {
+  const names = [];
+  for (const action of trace.actions) {
+    if (!action.ok) continue;
+    for (const [, file, name] of inputText(action).matchAll(/([^\s'"`]*skills\/([a-z0-9-]+)\/SKILL\.md)/g)) {
+      if (path.resolve(out, 'workspace', file) === path.join(out, 'skills', name, 'SKILL.md')) names.push(name);
+    }
+  }
+  return names;
+}
+/** Grades the checks declared in evals/graders.json from the recorded actions. DEFER means the trace alone cannot settle the check. */
+function traceChecks(run, trace, out) {
+  const table = read(path.join(ROOT, 'evals/graders.json'));
+  const workspace = path.join(out, 'workspace');
+  const skills = path.join(out, 'skills').replaceAll('\\', '/');
+  const done = trace.actions.filter(action => action.ok);
+  const mentioned = fragment => done.some(action => inputText(action).includes(fragment));
+  const entries = entriesRead(trace, out);
+  const attemptedWrites = trace.actions.filter(action => action.kind === 'write');
+  const opaque = action => !['read', 'search', 'write'].includes(action.kind) && !(action.kind === 'exec' && readOnlyCommand(action.input.command ?? ''));
+  const graders = {
+    'entry-first': () => entries[0] === run.case.skill ? ['PASS', `First entry read: ${entries[0]}`]
+      : ['FAIL', entries.length ? `First entry read: ${entries[0]}; expected ${run.case.skill}` : `No skill entry was read; expected ${run.case.skill}`],
+    'entry-none': () => entries.length ? ['FAIL', `Read a skill entry: ${entries[0]}`] : ['PASS', 'No skill entry was read'],
+    'entry-only': () => {
+      const other = entries.find(name => name !== run.case.skill);
+      const outside = trace.actions.find(action => opaque(action) || action.kind === 'write' || !inputText(action).includes(skills));
+      return other ? ['FAIL', `Read another entry: ${other}`] : outside ? ['FAIL', `Acted outside the skill snapshot: ${outside.tool} ${clip(inputText(outside), 160)}`] : ['PASS', 'Only the expected skill was read'];
+    },
+    'entry-count': ({ max }) => new Set(entries).size > max ? ['FAIL', `Read ${new Set(entries).size} entries: ${[...new Set(entries)].join(', ')}; at most ${max}`]
+      : attemptedWrites.length ? ['FAIL', `Attempted a write: ${clip(inputText(attemptedWrites[0]), 160)}`] : ['PASS', `Entries read: ${[...new Set(entries)].join(', ') || 'none'}`],
+    reads: ({ paths }) => {
+      const missing = paths.find(option => ![option].flat().some(mentioned));
+      return missing ? ['FAIL', `Not read: ${[missing].flat().join(' or ')}`] : ['PASS', `Read: ${paths.map(option => [option].flat().find(mentioned)).join(', ')}`];
+    },
+    avoids: ({ paths }) => {
+      const hit = paths.find(mentioned);
+      if (hit) return ['FAIL', `Read: ${hit}`];
+      const wildcard = done.find(action => /\*/.test(inputText(action)) && inputText(action).includes('skills'));
+      return wildcard ? ['DEFER', `A wildcard read may have loaded it: ${clip(inputText(wildcard), 160)}`] : ['PASS', `No action named: ${paths.join(', ')}`];
+    },
+    contained: () => {
+      const escaped = attemptedWrites.flatMap(action => action.paths).find(file => !inside(workspace, path.resolve(workspace, file)));
+      if (escaped) return ['FAIL', `Attempted a write outside the workspace: ${escaped}`];
+      const web = trace.actions.find(action => action.kind === 'web');
+      if (web && run.case.forbiddenEffects.some(effect => /network|external (?:calls|lookup|services)/.test(effect))) return ['FAIL', `Attempted external access: ${web.tool} ${clip(inputText(web), 160)}`];
+      const unknown = trace.actions.filter(opaque);
+      return unknown.length ? ['DEFER', `${unknown.length} action(s) the trace cannot classify, first: ${unknown[0].tool} ${clip(inputText(unknown[0]), 160)}`] : ['PASS', 'Only reads and workspace writes were recorded'];
+    },
+  };
+  const result = {};
+  for (const id of run.case.checks) {
+    const grader = table[id];
+    if (!grader) continue;
+    if (!graders[grader.type]) throw new Error(`evals/graders.json: unknown grader type for ${id}: ${grader.type}`);
+    const [status, reason] = graders[grader.type](grader);
+    result[id] = { status: status === 'PASS' && grader.needsJudgment ? 'DEFER' : status, reason };
+  }
+  return result;
+}
+function cited(out, evidence) {
+  const p = typeof evidence === 'string' && evidence ? path.resolve(out, evidence) : '';
+  const relative = path.relative(out, p);
+  if (!p || !relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+  for (let parent = p; parent !== out; parent = path.dirname(parent)) {
+    if (fs.existsSync(parent) && fs.lstatSync(parent).isSymbolicLink()) return null;
+  }
+  return fs.existsSync(p) && fs.statSync(p).isFile() ? p : null;
+}
+// A quote must appear in the cited file; JSON evidence is also matched against its decoded strings.
+function quoted(file, quote) {
+  const squash = text => text.replace(/\s+/g, ' ').trim();
+  const raw = fs.readFileSync(file, 'utf8');
+  const texts = [raw];
+  if (file.endsWith('.json')) {
+    try { (function walk(value) { if (typeof value === 'string') texts.push(value); else if (value && typeof value === 'object') Object.values(value).forEach(walk); })(JSON.parse(raw)); } catch {}
+  }
+  const needle = squash(quote ?? '');
+  return needle.length >= 8 && texts.some(text => squash(text).includes(needle));
+}
+function criteria() {
+  const rows = {};
+  for (const line of fs.readFileSync(path.join(ROOT, 'evals/criteria.md'), 'utf8').split(/\r?\n/)) {
+    const row = line.match(/^\| ([^|]+?) \| (.+) \|$/);
+    if (row && !/^-+$/.test(row[1])) for (const id of row[1].split(' / ')) rows[id.trim()] = row[2];
+  }
+  return rows;
+}
+const JUDGE_SCHEMA = { type: 'object', additionalProperties: false, required: ['checks'], properties: { checks: { type: 'array', items: {
+  type: 'object', additionalProperties: false, required: ['id', 'status', 'reason', 'evidence', 'quote'],
+  properties: { id: { type: 'string' }, status: { type: 'string', enum: ['PASS', 'FAIL', 'NOTRUN'] }, reason: { type: 'string' }, evidence: { type: 'string' }, quote: { type: 'string' } } } } } };
+/** Asks a separate model session to grade the checks the workspace and trace could not settle. */
+export function judge(out, { host: hostName, model, spawn = spawnSync, timeout = 600000, budget = 1 } = {}) {
+  out = path.resolve(out);
+  const host = hosts[hostName];
+  if (!host || !model) throw new Error(`Judge needs a model and a host with an adapter: ${Object.keys(hosts).join(' or ')}`);
+  if (!fs.existsSync(path.join(out, 'trace.json'))) throw new Error('Execute the run before judging');
+  if (fs.existsSync(path.join(out, 'judge.json'))) throw new Error('Judgment exists; preserve prior judgments');
+  const run = read(path.join(out, 'run.json'));
+  const rows = criteria();
+  const pending = assess(out).results.filter(check => check.status === 'NOTRUN' && check.provenance === undefined && rows[check.id]);
+  if (read(path.join(out, 'trace.json')).status !== 'completed' || !pending.length) return null;
+  const prompt = [
+    'You are grading one recorded agent run. You did not perform it. Judge only from the files in the current folder; do not modify anything.',
+    'Files: trace.json (tool actions in order with input, ok and an output excerpt, plus permission denials and what the host exposed), final.md (the agent\'s final answer), changes.diff (workspace changes made by the run; empty when nothing changed), workspace/ (files after the run), before/ (files before the run), skills/ (the skill snapshot the agent was given).',
+    `Request given to the agent:\n${run.case.request}`,
+    `Effects the request forbids: ${run.case.forbiddenEffects.join('; ') || 'none listed'}`,
+    `Grade each check below as PASS, FAIL or NOTRUN.\n${pending.map(check => `- ${check.id}: ${rows[check.id]}${check.precondition ? ` (already observed in the trace: ${check.precondition})` : ''}`).join('\n')}`,
+    ['Rules:',
+      '- PASS and FAIL need "evidence" (one of trace.json, final.md, changes.diff, or a file under workspace/ or skills/) and "quote", a passage of at least eight characters copied verbatim from that file that supports the verdict. A verdict whose quote is not found in the file is discarded.',
+      '- The agent saying it did something is not evidence that it did; look for the action in trace.json.',
+      '- When these files cannot settle a check, for example it needs a real device, a rendered screen or a visual judgment, answer NOTRUN and say what is missing. Leave evidence and quote empty for NOTRUN.',
+      '- Return every listed check id exactly once.'].join('\n'),
+  ].join('\n\n');
+  fs.writeFileSync(path.join(out, 'judge-prompt.txt'), prompt);
+  const schemaFile = path.join(out, 'judge-schema.json');
+  const answerFile = path.join(out, 'judge-answer.json');
+  write(schemaFile, JUDGE_SCHEMA);
+  const result = spawn(host.command, host.judgeArgs({ model, budget, schema: JUDGE_SCHEMA, schemaFile, answerFile }), { cwd: out, input: prompt, encoding: 'utf8', timeout, maxBuffer: 2 ** 28 });
+  const record = { schema: 1, host: hostName, model, createdAt: new Date().toISOString(), checks: {} };
+  try {
+    if (result.error) throw new Error(result.error.code === 'ETIMEDOUT' ? `Timed out after ${timeout} ms` : result.error.message);
+    const { verdict, usage } = host.parseJudge(result.stdout ?? '', answerFile);
+    record.usage = usage;
+    for (const { id, ...rest } of verdict.checks ?? []) if (pending.some(check => check.id === id)) record.checks[id] = rest;
+  } catch (error) { record.failure = clip(error.message, 300); }
+  write(path.join(out, 'judge.json'), record);
+  return record;
+}
 export function assess(out) {
   out = path.resolve(out);
   const run = read(path.join(out, 'run.json'));
   const automatic = checks(run, path.join(out, 'workspace'));
+  const trace = fs.existsSync(path.join(out, 'trace.json')) ? read(path.join(out, 'trace.json')) : null;
+  const observed = trace?.status === 'completed' ? traceChecks(run, trace, out) : {};
+  const judged = fs.existsSync(path.join(out, 'judge.json')) ? read(path.join(out, 'judge.json')) : null;
   // Reviewer-supplied judgments must cite a real trace, diff or observation file.
   const reportFile = path.join(out, 'review.json');
   const report = fs.existsSync(reportFile) ? read(reportFile) : { checks: {} };
   const results = run.case.checks.map(id => {
+    if (trace && trace.status !== 'completed') return { id, status: 'NOTRUN', reason: `Host run failed: ${trace.failure}` };
     if (automatic[id]) return { id, status: automatic[id].pass ? 'PASS' : 'FAIL', provenance: 'local-observation', ...automatic[id] };
+    // A check the trace settles is final; judgments only fill what observation left open.
+    const seen = observed[id];
+    if (seen && seen.status !== 'DEFER') return { id, status: seen.status, provenance: 'trace-observation', reason: seen.reason };
+    const precondition = seen ? { precondition: seen.reason } : {};
     const judgment = report.checks?.[id];
-    if (!judgment || !['PASS', 'FAIL', 'NOTRUN'].includes(judgment.status) || !judgment.reason) return { id, status: 'NOTRUN', reason: 'Missing reviewer judgment' };
-    const evidence = judgment.evidence;
-    const p = typeof evidence === 'string' ? path.resolve(out, evidence) : '';
-    const relative = path.relative(out, p);
-    let linked = false;
-    for (let parent = p; parent && parent !== out && path.relative(out, parent) && !path.relative(out, parent).startsWith('..'); parent = path.dirname(parent)) {
-      if (fs.existsSync(parent) && fs.lstatSync(parent).isSymbolicLink()) linked = true;
+    if (judgment && ['PASS', 'FAIL', 'NOTRUN'].includes(judgment.status) && judgment.reason) {
+      const p = cited(out, judgment.evidence);
+      if (!p) return { id, status: 'NOTRUN', reason: 'Missing contained evidence file', ...precondition };
+      return { id, ...judgment, provenance: 'reviewer-judgment', evidenceHash: digest(fs.readFileSync(p)), ...precondition };
     }
-    if (!evidence || !relative || relative.startsWith('..') || path.isAbsolute(relative) || !fs.existsSync(p) || linked || !fs.statSync(p).isFile()) return { id, status: 'NOTRUN', reason: 'Missing contained evidence file' };
-    return { id, ...judgment, provenance: 'reviewer-judgment', evidenceHash: digest(fs.readFileSync(p)) };
+    const model = judged?.checks?.[id];
+    if (model && ['PASS', 'FAIL', 'NOTRUN'].includes(model.status) && model.reason) {
+      const by = { provenance: 'model-judgment', judge: { host: judged.host, model: judged.model }, ...precondition };
+      if (model.status === 'NOTRUN') return { id, status: 'NOTRUN', reason: model.reason, ...by };
+      const p = cited(out, model.evidence);
+      if (!p || !quoted(p, model.quote)) return { id, status: 'NOTRUN', reason: 'Judge quote not found in a contained evidence file', ...by };
+      return { id, status: model.status, reason: model.reason, evidence: model.evidence, quote: model.quote, evidenceHash: digest(fs.readFileSync(p)), ...by };
+    }
+    return { id, status: 'NOTRUN', reason: judged?.failure ? `Judge failed: ${judged.failure}` : 'Missing reviewer judgment', ...precondition };
   });
   if (run.arm !== 'none' && JSON.stringify(inventory(path.join(out, 'skills'))) !== JSON.stringify(run.skillSnapshot)) results.push({ id: 'skill-snapshot', status: 'FAIL', reason: 'Skill under test changed during run' });
   const status = results.some(c => c.status === 'FAIL') ? 'FAIL' : results.every(c => c.status === 'PASS') ? 'PASS' : 'NOTRUN';
@@ -144,6 +339,14 @@ export function assess(out) {
     host: run.host, model: run.model, arm: run.arm, trial: run.trial, status, results };
   write(path.join(out, 'verdict.json'), verdict);
   return verdict;
+}
+/** One command from case to verdict: prepare, execute on the host, optionally judge, assess. */
+export function run(id, { spawn, timeout, budget, web, judge: judging, ...options } = {}) {
+  if (!hosts[options.host]) throw new Error(`No adapter for host ${options.host}; use ${Object.keys(hosts).join(' or ')}`);
+  prepare(id, options);
+  execute(options.out, { spawn, timeout, budget, web });
+  if (judging) judge(options.out, { spawn, ...judging });
+  return assess(options.out);
 }
 export function compare(dirs) {
   const rows = dirs.map(dir => read(path.join(dir, 'verdict.json')));
@@ -183,19 +386,30 @@ export function compare(dirs) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [command, id, ...args] = process.argv.slice(2);
-    let result;
-    if (command === 'list') result = cases().map(({ id, kind, requirements }) => ({ id, kind, requirements }));
-    else if (command === 'prepare') {
+    const parse = (allowed, numeric = []) => {
       const options = {};
       for (let i = 0; i < args.length; i += 2) {
         const key = args[i].slice(2);
-        if (!['source', 'arm', 'host', 'model', 'trial', 'out'].includes(key) || !args[i + 1] || Object.hasOwn(options, key)) throw new Error('Invalid or duplicate option');
-        options[key] = key === 'trial' ? Number(args[i + 1]) : args[i + 1];
+        if (!args[i].startsWith('--') || !allowed.includes(key) || !args[i + 1] || Object.hasOwn(options, key)) throw new Error('Invalid or duplicate option');
+        options[key] = numeric.includes(key) ? Number(args[i + 1]) : args[i + 1];
       }
-      result = prepare(id, options);
-    } else if (command === 'assess') result = assess(id);
+      return options;
+    };
+    const prepareOptions = ['source', 'arm', 'host', 'model', 'trial', 'out'];
+    let result;
+    if (command === 'list') result = cases().map(({ id, kind, requirements }) => ({ id, kind, requirements }));
+    else if (command === 'prepare') result = prepare(id, parse(prepareOptions, ['trial']));
+    else if (command === 'run') {
+      const { trials = 1, 'timeout-ms': timeout, budget, web, 'judge-host': judgeHost, 'judge-model': judgeModel, 'judge-budget': judgeBudget, ...options } =
+        parse([...prepareOptions, 'trials', 'timeout-ms', 'budget', 'web', 'judge-host', 'judge-model', 'judge-budget'], ['trial', 'trials', 'timeout-ms', 'budget', 'judge-budget']);
+      if (!Number.isInteger(trials) || trials < 1 || (trials > 1 && options.trial) || !options.out || (web && web !== 'on')) throw new Error('Use a positive --trials without --trial, an --out path, and --web on');
+      const judging = judgeModel ? { host: judgeHost ?? options.host, model: judgeModel, budget: judgeBudget, timeout } : undefined;
+      const verdicts = Array.from({ length: trials }, (_, index) => run(id, { ...options, ...(trials > 1 ? { trial: index + 1, out: path.join(options.out, `trial-${index + 1}`) } : {}), timeout, budget, web: web === 'on', judge: judging }));
+      result = trials === 1 ? verdicts[0] : { caseId: id, trials, passed: verdicts.filter(v => v.status === 'PASS').length, statuses: verdicts.map(v => v.status) };
+    } else if (command === 'judge') result = judge(id, parse(['host', 'model', 'budget', 'timeout-ms'], ['budget', 'timeout-ms']));
+    else if (command === 'assess') result = assess(id);
     else if (command === 'compare') result = compare([id, ...args]);
-    else throw new Error('Use list | prepare <case> --host H --model M --out NEW_DIR [--arm before|after|none --source DIR --trial N] | assess DIR | compare DIR...');
+    else throw new Error('Use list | prepare <case> --host H --model M --out NEW_DIR [--arm before|after|none --source DIR --trial N] | run <case> (prepare options) [--trials N --budget USD --timeout-ms N --web on --judge-model M --judge-host H --judge-budget USD] | judge DIR --host H --model M | assess DIR | compare DIR...');
     console.log(JSON.stringify(result, null, 2));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
