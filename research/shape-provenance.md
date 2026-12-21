@@ -3,7 +3,7 @@
 Read on 2026-11-05. These are source observations, not comparative performance results.
 The Korean shape procedure is newly written, adapting the concepts below; it does not
 vendor upstream scripts, templates, runtime configuration or model orchestration.
-MIT notices are preserved in [third-party notices](third-party-notices.md).
+MIT notices are preserved in [third-party notices](../skills/shape/references/third-party-notices.md).
 
 | Source pinned to revision | Observed procedure | Reuse and deliberate difference |
 |---|---|---|

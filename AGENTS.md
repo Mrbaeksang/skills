@@ -27,7 +27,6 @@ Keep skill instructions portable: no personal paths, account credentials, runtim
 
 Add an entry only for a mistake that recurred or cost a rework and that no check catches yet. Move it into a check or an eval case once one can catch it.
 
-- Checkouts differ in line endings (`core.autocrlf`). Normalize CRLF before counting characters or hashing shipped text, or a check passes locally and fails in CI.
 - A rule moved behind a signal link is applied only when the signal wording matches how requests arrive (analysis and planning, not only changes). Compare before/after on the affected cases with several trials; single runs flip.
 - `common/execution-contract.md` is capped by `MAX_CONTRACT_CHARS`. A new always-rule must replace or shorten an existing one, or live in the entry point that needs it.
 - An isolated eval run is not the installed plugin. A user's own standing instructions (for example "avoid scope expansion") can outweigh a skill's optional-looking step: `baek` skipped `setup` 5 of 5 times through the installed plugin while the isolated case passed 3 of 3. The fix then held for a short request and failed for a long one that spelled out its conditions (5 of 7 skipped). Before calling a `baek` flow done, invoke it through the installed plugin in a scratch project with at least two request shapes (see docs/development.md), and put the competing instruction into the case request so the eval can fail.
