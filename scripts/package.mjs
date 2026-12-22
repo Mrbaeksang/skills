@@ -139,7 +139,10 @@ function plan(source) {
       active.delete(file);
       visited.add(file);
     }
-    for (const file of [...inventory.keys()]) resolve(file);
+    resolve('SKILL.md');
+    // A document no link reaches ships with the skill but no task can open it. License notices ship regardless.
+    const unlinked = [...inventory.keys()].filter(file => file.endsWith('.md') && !visited.has(file) && !/^(?:licen[cs]e|third-party-notices)\b/i.test(path.posix.basename(file)));
+    if (unlinked.length) throw new Error(`${name}: not reachable from SKILL.md: ${unlinked.join(', ')}; link it where a task needs it, delete it, or move maintainer notes to research/`);
     for (const [file, data] of oldShared) {
       if (inventory.has(file)) continue;
       if (!data.equals(shared.get(file.slice('references/'.length)))) throw new Error(`Modified unused shared reference: ${name}/${file}; review manually`);
@@ -235,6 +238,10 @@ export function run(command, source = ROOT, destination) {
     write(shipping, plugin);
   } else if (command === 'check') {
     if (retired.length) throw new Error('Unused shared references remain; run npm run sync');
+    // Only check rejects these: sync must still run after the last link is removed, so it can prune the copies before the source is deleted.
+    const linked = new Set([...mirrors.keys()].map(mirrorSource));
+    const unused = [...shared.keys()].map(file => `common/${file}`).filter(file => !linked.has(file));
+    if (unused.length) throw new Error(`No skill links ${unused.join(', ')}; link it or delete it`);
     const contract = shared.get('execution-contract.md').toString('utf8').replace(/\r\n/g, '\n').length;
     if (contract > MAX_CONTRACT_CHARS) throw new Error(`common/execution-contract.md has ${contract} characters, above ${MAX_CONTRACT_CHARS}: keep only rules every task needs there and move detail that applies under a condition into a document linked from its signal table`);
     compare(source, mirrors, mirrorSource);

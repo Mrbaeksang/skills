@@ -260,6 +260,51 @@ test('.ignore hides every generated copy from default searches and nothing else'
   }
 });
 
+test('a shipped document nothing links to is rejected before any write, except license notices', t => {
+  const source = fixture(t);
+  assert.equal(cli('sync', source).status, 0);
+  const leftover = path.join(source, 'skills/talk/references/leftover.md');
+  fs.writeFileSync(leftover, '# Leftover\n\n[contract](execution-contract.md)\n');
+  const before = files(source);
+  for (const command of ['check', 'sync']) {
+    const result = cli(command, source);
+    assert.equal(result.status, 1, command);
+    assert.match(result.stderr, /talk: not reachable from SKILL\.md: references\/leftover\.md; link it where a task needs it/);
+    assert.deepEqual(files(source), before);
+  }
+  fs.unlinkSync(leftover);
+  fs.writeFileSync(path.join(source, 'skills/talk/references/third-party-notices.md'), '# Notices\n');
+  assert.equal(cli('sync', source).status, 0);
+  assert.equal(cli('check', source).status, 0);
+});
+
+test('removing the last link to a common document lets sync prune its copies, then check asks to delete the source', t => {
+  const source = fixture(t);
+  assert.equal(cli('sync', source).status, 0);
+  const shared = path.join(source, 'common/leftover.md');
+  const entry = path.join(source, 'skills/talk/SKILL.md');
+  const original = fs.readFileSync(entry, 'utf8');
+  const copies = ['skills/talk', 'plugins/skills/skills/talk'].map(dir => path.join(source, dir, 'references/leftover.md'));
+  fs.writeFileSync(shared, '# Leftover\n');
+  fs.writeFileSync(entry, original + '\n[leftover](references/leftover.md)\n');
+  assert.equal(cli('sync', source).status, 0);
+  assert.equal(cli('check', source).status, 0);
+  assert.deepEqual(copies.map(file => fs.existsSync(file)), [true, true]);
+  fs.writeFileSync(entry, original);
+  assert.equal(cli('sync', source).status, 0);
+  assert.deepEqual(copies.map(file => fs.existsSync(file)), [false, false]);
+  assert.match(cli('check', source).stderr, /No skill links common\/leftover\.md; link it or delete it/);
+  fs.unlinkSync(shared);
+  assert.equal(cli('check', source).status, 0);
+});
+
+test('every checkout uses LF and pull requests collapse the same generated copies searches skip', () => {
+  const rules = fs.readFileSync(path.join(root, '.gitattributes'), 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+  assert.equal(rules[0], '* text=auto eol=lf');
+  const hidden = fs.readFileSync(path.join(root, '.ignore'), 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+  assert.deepEqual(rules.filter(line => line.endsWith(' linguist-generated')).sort(), hidden.map(line => `${line.endsWith('/') ? `${line}**` : line} linguist-generated`).sort());
+});
+
 test('the shared contract stays within its size budget and the error says where conditional detail goes', t => {
   const source = fixture(t);
   assert.equal(cli('sync', source).status, 0);

@@ -45,6 +45,6 @@ This large difference is plausible because the fixture intentionally performs mi
 
 ## Source and packaging validation
 
-The skill's [methods comparison](../skills/improve/references/methods.md) links the exact Matt Pocock/pstack procedure files and Python/Git primary documentation read for this work. No upstream implementation was copied. No unsupported claim that either entire project lacks a feature is made.
+The skill's [methods comparison](improve-methods.md) links the exact Matt Pocock/pstack procedure files and Python/Git primary documentation read for this work. No upstream implementation was copied. No unsupported claim that either entire project lacks a feature is made.
 
 `python scripts/package.py check`, existing four packaging/bundle unittests, and `git diff --check` passed. The optional skill-creator `quick_validate.py` could not run because PyYAML is unavailable; no dependency was installed. Repository stdlib validation covers metadata and references. Generated plugin bundle refresh belongs to integration and is not included in this ticket's edits. Codex runtime and Desktop UI were NOTRUN under the task boundary. Claude was not asked to execute performance work, and no claim of that behavioral coverage is made.

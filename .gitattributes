@@ -1,3 +1,15 @@
+# Every checkout uses LF, whatever core.autocrlf says: hosts read the working tree directly and hashes and sizes stay comparable.
+* text=auto eol=lf
+# Generated copies (npm run sync) stay collapsed in pull requests. Same list as .ignore.
+**/plugins/skills/** linguist-generated
+**/references/agent-records.md linguist-generated
+**/references/execution-contract.md linguist-generated
+**/references/git-delivery.md linguist-generated
+**/references/lenses/** linguist-generated
+**/references/project-memory.md linguist-generated
+**/references/tracker-state.md linguist-generated
+**/references/workflows/** linguist-generated
+**/references/workspace-lifecycle.md linguist-generated
 # Preserve captured diff context and Markdown hard breaks as evidence bytes.
 fixtures/review/observed/sample-b/change.diff whitespace=-blank-at-eol
 fixtures/ticket/observed-green.md whitespace=-blank-at-eol
