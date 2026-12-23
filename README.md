@@ -10,7 +10,7 @@
 
 실행 전에 조합부터 보고 싶다면 “추천만 해 줘”를 붙이세요. 이미 할 일이 명확하면 `build`, `review` 등으로 바로 시작할 수 있습니다.
 
-Claude Code와 Codex에서 쓰는 개인 작업 워크플로입니다. 제품 개발·스킬 제작·발표자료를 위한 **14개 작업 스킬**을 제공합니다. 직접 고르거나 `baek`에 선택을 맡길 수 있습니다. 에이전트가 필요한 **9개 전문 절차**를 그때 읽습니다. 개발은 DDD modular monolith를 출발점으로 삼되 프로젝트 규모와 기존 구조에 맞춥니다.
+Claude Code와 Codex에서 쓰는 개인 작업 워크플로입니다. 제품 개발·글쓰기·스킬 제작·발표자료를 위한 **15개 작업 스킬**을 제공합니다. 직접 고르거나 `baek`에 선택을 맡길 수 있습니다. 에이전트가 필요한 **9개 전문 절차**를 그때 읽습니다. 개발은 DDD modular monolith를 출발점으로 삼되 프로젝트 규모와 기존 구조에 맞춥니다.
 
 [![Checks](https://github.com/Mrbaeksang/skills/actions/workflows/package.yml/badge.svg)](https://github.com/Mrbaeksang/skills/actions/workflows/package.yml)
 [![Release](https://img.shields.io/github/v/release/Mrbaeksang/skills)](https://github.com/Mrbaeksang/skills/releases)
@@ -131,10 +131,23 @@ npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename bae
 | 기존 레포 분석·개선 | `improve` | “파일 처리 흐름과 재사용 가능한 viewer를 추적해. 지금은 분석만” |
 | 명세·변경 코드 검토 | `review` | “이 PR의 누락·회귀·검증 약화를 봐. 수정하지 마” |
 | 반복 작업을 스킬로 제작·기존 스킬 개선 | `craft` | “이 작업 방식을 재사용하고 싶어. 기존 스킬을 고칠지 새로 만들지 판단하고 실제 요청으로 검증해” |
+| 블로그·기고·뉴스레터·회고의 기획과 퇴고 | `write` | “문의 기록을 읽고 사람들이 어디서 막히는지 찾아 줘. 이미 쓴 글에서 답하지 못한 질문 하나로 짧은 원고를 써 줘” |
 | 읽기 쉬운 개인·공유 문서와 단일 HTML | `visual-brief` | “계획과 변경 흐름을 팀이 한눈에 볼 수 있는 한 페이지 HTML로 정리해줘” |
 | 단일 HTML 발표자료 제작·개선 | `present` | “이 자료를 한국어 발표용으로 다듬고, 이미지·모션·가독성을 검수해서 HTML 하나로 줘” |
 
 `talk → shape → spec → ticket → build`를 매번 완주할 필요는 없습니다. 이미 실행할 내용이 충분하면 `build`부터, 버그면 `diagnose`부터 시작합니다.
+
+### 글을 쓰거나 고치려면
+
+Codex에서는 `$skills:write`, Claude Code에서는 `/skills:write`로 부릅니다. 소재만 정할 때와 원고를 끝까지 쓸 때를 구분합니다.
+
+> $skills:write 이번 달 문의와 지난 소식지를 보고 독자에게 아직 답하지 못한 질문 하나를 골라 줘. 취재할 것까지만 알려 줘.
+
+> $skills:write 첨부한 실험 기록으로 기술 블로그 글을 써 줘. 이 결과를 다른 사람이 재현하려면 무엇이 필요한지도 보여 줘.
+
+> $skills:write 이 회고의 첫 문단만 고쳐 줘. 내가 망설였던 부분과 반말은 살려 줘.
+
+기획에서는 읽을 이유를, 원고에서는 뒷받침할 수 있는 주장과 독자에게 남을 내용을 살핍니다. 확인할 수 없는 경험이나 수치를 꾸미지 않습니다. 초안을 요청하면 원고까지만 작성합니다.
 
 ### 작업 방식을 스킬로 만들고 싶다면
 
@@ -178,12 +191,13 @@ Codex에서는 `$skills:craft`(namespace를 표시하지 않는 호스트는 `$c
 ### 필요한 전문 절차만 읽습니다
 
 ```text
-작업 스킬 14개
+작업 스킬 15개
 ├─ 단계별 스킬 선택·실행과 후속 작업: baek
 ├─ 프로젝트 작업 지침 설정·갱신: setup
 ├─ 제품 개발 8개: talk · shape · spec · ticket · build · diagnose · improve · review
 ├─ 기업 사이트 제작 도구 연결 (소유자 전용): premium-web
 ├─ 스킬 제작·개선: craft
+├─ 글감 선정·취재·원고 작성과 퇴고: write
 ├─ 개인·공유 문서와 설명 HTML: visual-brief
 └─ 발표자료 제작·개선: present
 

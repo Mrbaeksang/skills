@@ -3,11 +3,12 @@
 Use `/skills:baek` in Claude Code or `$skills:baek` in Codex to delegate skill selection.
 It reads the relevant installed skills and carries results between tasks. Ask for recommendations only to stop before execution.
 
-Fourteen directly callable workflow skills: `baek`, `setup`, `talk`, `shape`, `spec`, `ticket`, `build`,
-`diagnose`, `improve`, `review`, `craft`, `visual-brief`, `present`, and `premium-web`.
+Fifteen directly callable workflow skills: `baek`, `setup`, `talk`, `shape`, `spec`, `ticket`, `build`,
+`diagnose`, `improve`, `review`, `craft`, `write`, `visual-brief`, `present`, and `premium-web`.
 
 Use `craft` to create or improve reusable
 skills and verify their behavior; no prior shape or build invocation is required.
+Use `write` to choose a topic, check the evidence, draft a post or edit a passage in the author's voice.
 Use `visual-brief` for readable personal notes and shared documents and standalone HTML.
 Use `present` for source-grounded, self-contained HTML presentations with visual,
 interaction and offline checks; no development workflow prerequisite is required.

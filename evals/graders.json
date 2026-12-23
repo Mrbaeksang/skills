@@ -1,4 +1,12 @@
 {
+  "write-applied": {
+    "type": "entry-order",
+    "sequence": ["baek", "write"]
+  },
+  "write-workflow": {
+    "type": "reads",
+    "paths": [["write/references/workflows/write.md"]]
+  },
   "selected-route": {
     "type": "entry-first"
   },
