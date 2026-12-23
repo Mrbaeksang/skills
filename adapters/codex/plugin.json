@@ -1,6 +1,6 @@
 {
   "name": "skills",
-  "version": "0.25.0",
-  "description": "Let baek select skills, carry results between steps and adapt to follow-up requests for development, reviews, writing, skill creation and presentations. Includes the owner-only premium-web launcher for company sites.",
+  "version": "0.26.0",
+  "description": "Let baek ask the rules only you know, confirm a plan before building something new, select skills and carry results between steps for development, reviews, writing, skill creation and presentations. Includes the owner-only premium-web launcher for company sites.",
   "skills": "./skills/"
 }

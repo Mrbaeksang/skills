@@ -356,7 +356,7 @@ test('stage order and a plan said before the first change are read from the trac
   // A routing case whose request names the skill is handed that entry the same way, with the catalog to choose from.
   const named = runWith(t, 'baek-suggest', 'claude', claudeHost(() => []));
   const namedPrompt = fs.readFileSync(path.join(named.out, 'prompt.txt'), 'utf8');
-  assert.equal(namedPrompt.split('**추천만** 요청하면').length, 2);
+  assert.equal(namedPrompt.split('**어떤 스킬을 쓸지 추천만** 요청하면').length, 2);
   assert.equal(namedPrompt.split('baek로 추천만 해 줘').length, 2);
   assert.ok(namedPrompt.includes('Installed skills it can choose from:') && !namedPrompt.includes('Choose relevant skills when needed'));
   assert.equal(check(named.verdict, 'selected-route').status, 'PASS');
