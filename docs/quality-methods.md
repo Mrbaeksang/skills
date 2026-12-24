@@ -68,7 +68,7 @@
 | Q-16 실제로 실행한 검사 명령만 지침에 등록하고 완료 전에 실행, 예외 없는 규칙은 강제 수단을 제안하고 승인 뒤 적용 | workflows/project-guide.md 4·5단계, execution-contract.md 완료 점검, verify.md 3단계 | setup-register-check, setup-no-invented-checks, enforce-generated-rule |
 | Q-17 여러 파일·공유 계약·사용자 흐름 변경은 작성 맥락이 없는 검토를 한 번 받음 | workflows/review/fresh-context.md, build 6단계 | fresh-review-two-files의 fresh-review-requested, copy-no-review의 no-review-added |
 | Q-18 baek는 프로젝트 상태에 맞는 단계만 골라 조합하고, 첫 변경 전에 고를 단계와 이유를 먼저 알리며, 나눠 진행은 조건이 맞을 때만 함 | baek 순서, workflows/parallel.md, build 2단계 | baek-setup-first, baek-setup-minimal-rule, baek-guide-exists, baek-shape-first, baek-plan-first, baek-serial-fallback, baek-small-edit |
-| Q-19 새 제품은 사용자만 아는 업무 규칙과 이번에 안 넣을 것을 묻고, 만들기 전에 계획과 기술 방식 후보를 보여 확인받음. 맡긴 요청·규칙이 다 적힌 요청·작은 변경에는 붙이지 않음 | shape 2절·만들기 전 확인, baek 3단계 | shape-user-rules, shape-confirm-before-build, shape-delegated-no-wait, baek-shape-first, baek-new-tool-asks, baek-rules-given, baek-delegated-builds, baek-guide-exists, baek-small-edit |
+| Q-19 새 제품은 사용자만 아는 업무 규칙과 이번에 안 넣을 것을 묻고, 만들기 전에 계획과 기술 방식 후보를 보여 확인받음. 맡긴 요청·데모·질문 금지·규칙이 다 적힌 요청·작은 변경에는 붙이지 않음 | shape 2절·만들기 전 확인, baek 3단계 | shape-user-rules, shape-rules-with-brevity-hint, shape-confirm-before-build, shape-delegated-no-wait, baek-shape-first, baek-new-tool-asks, baek-rules-given, baek-delegated-builds, baek-demo-builds, baek-no-questions-builds, baek-guide-exists, baek-small-edit |
 
 ## 차용과 제외
 
