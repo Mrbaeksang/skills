@@ -16,14 +16,14 @@ export const hosts = {
     command: 'claude',
     args: ({ model, budget, web, agents }) => [...claudeBase(model), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
       '--allowedTools', ['Read', 'Glob', 'Grep', 'Bash', ...(web ? ['WebFetch', 'WebSearch'] : []), ...(agents ? ['Agent', 'Task'] : [])].join(','), '--max-budget-usd', String(budget)],
-    parse(stdout) {
+    parse(stdout, outputLimit) {
       const all = events(stdout);
       const init = all.find(e => e.type === 'system' && e.subtype === 'init');
       const result = all.findLast(e => e.type === 'result');
       const outputs = new Map();
       for (const e of all) {
         if (e.type !== 'user' || !Array.isArray(e.message?.content)) continue;
-        for (const part of e.message.content) if (part.type === 'tool_result') outputs.set(part.tool_use_id, { ok: !part.is_error, output: clip(resultText(part.content)) });
+        for (const part of e.message.content) if (part.type === 'tool_result') outputs.set(part.tool_use_id, { ok: !part.is_error, output: clip(resultText(part.content), outputLimit) });
       }
       const actions = [];
       const said = [];
@@ -59,7 +59,7 @@ export const hosts = {
     command: 'codex',
     // Codex has no spend cap and cannot hide user-level instructions or skills; the sandbox bounds writes to the workspace.
     args: ({ model }) => ['exec', '--json', '--sandbox', 'workspace-write', '--skip-git-repo-check', '--ephemeral', ...(model === 'default' ? [] : ['-m', model])],
-    parse(stdout) {
+    parse(stdout, outputLimit) {
       const all = events(stdout);
       const actions = [];
       const said = [];
@@ -67,7 +67,7 @@ export const hosts = {
       for (const { type, item } of all) {
         if (type !== 'item.completed' || !item) continue;
         if (item.type === 'agent_message') { final = item.text ?? ''; if (final.trim()) said.push({ before: actions.length, text: clip(final, 2000) }); }
-        else if (item.type === 'command_execution') actions.push({ tool: 'shell', kind: 'exec', input: { command: item.command }, paths: [], ok: item.exit_code === 0, output: clip(item.aggregated_output ?? '') });
+        else if (item.type === 'command_execution') actions.push({ tool: 'shell', kind: 'exec', input: { command: item.command }, paths: [], ok: item.exit_code === 0, output: clip(item.aggregated_output ?? '', outputLimit) });
         else if (item.type === 'file_change') actions.push({ tool: 'apply_patch', kind: 'write', input: { changes: item.changes ?? [] }, paths: (item.changes ?? []).map(c => c.path), ok: item.status === 'completed', output: '' });
         else if (item.type === 'web_search') actions.push({ tool: 'web_search', kind: 'web', input: { query: item.query ?? '' }, paths: [], ok: true, output: '' });
         else if (item.type === 'mcp_tool_call' || item.type === 'collab_tool_call') actions.push({ tool: item.tool ?? item.type, kind: item.type === 'mcp_tool_call' ? 'other' : 'agent', input: item.arguments ?? {}, paths: [], ok: item.status === 'completed', output: '' });

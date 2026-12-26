@@ -137,6 +137,14 @@ npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename bae
 
 `talk → shape → spec → ticket → build`를 매번 완주할 필요는 없습니다. 이미 실행할 내용이 충분하면 `build`부터, 버그면 `diagnose`부터 시작합니다.
 
+### 화면을 만들거나 문구를 다듬으려면
+
+> 동네 도서관에서 책을 검색하고 예약할 수 있게 해 줘. 예약할 수 있는지만 보고 나올 때도 있어.
+
+`baek`에 평소처럼 부탁하면 됩니다. `build`는 따로 UX 라이팅을 요청하지 않아도 화면을 만들 때 [사용자가 보게 될 말](common/workflows/polish/ui-copy.md)을 실제 동작과 맞춥니다. 예약할 수 있는지 조회하는 버튼은 **예약 가능 여부 보기**, 예약을 확정하는 버튼은 **예약하기**처럼 구별합니다.
+
+기존 화면을 다듬을 때는 `polish`를 쓰세요. 잘못 입력한 값은 어디서 어떻게 고칠 수 있는지 알려 줍니다. 저장됐는지 알 수 없을 때는 실패로 단정하지 않고, 다시 열면 결과를 볼 수 있는지 확인한 뒤에만 그 방법을 안내합니다. 문구와 바꿀 위치를 이미 정했다면 `build`에 그 부분만 맡기세요.
+
 ### 누적된 지침을 감사하려면
 
 Codex에서는 `$skills:setup`, Claude Code에서는 `/skills:setup`으로 시작합니다. `baek`에 아래처럼 맡겨도 됩니다.

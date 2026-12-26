@@ -317,6 +317,16 @@ function traceChecks(run, trace, out) {
   const skills = path.join(out, 'skills').replaceAll('\\', '/');
   const done = trace.actions.filter(action => action.ok);
   const mentioned = fragment => done.some(action => inputText(action).includes(fragment));
+  // trace.json keeps short excerpts. A multi-file read can put the reference after that excerpt.
+  let readActions;
+  function referenceReads() {
+    if (!readActions) {
+      const raw = path.join(out, 'host.jsonl');
+      const actions = fs.existsSync(raw) ? hosts[run.host].parse(fs.readFileSync(raw, 'utf8'), Infinity).actions : trace.actions;
+      readActions = actions.filter(action => action.ok && ['read', 'exec'].includes(action.kind));
+    }
+    return readActions;
+  }
   const invoked = Boolean(run.case.invoked) && run.arm !== 'none';
   const opened = [...(invoked ? [{ name: run.case.skill, at: -1, peek: false }] : []), ...entriesRead(trace, out)];
   const entries = opened.filter(entry => !entry.peek).map(entry => entry.name);
@@ -347,7 +357,7 @@ function traceChecks(run, trace, out) {
     reads: ({ paths, excerpts }) => {
       const observed = fragment => {
         if (!excerpts) return mentioned(fragment);
-        const reads = done.filter(action => ['read', 'exec'].includes(action.kind) && inputText(action).includes(fragment));
+        const reads = referenceReads().filter(action => inputText(action).includes(fragment));
         return excerpts.every(text => reads.some(action => action.output?.includes(text)));
       };
       const missing = paths.find(option => ![option].flat().some(observed));

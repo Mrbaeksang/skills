@@ -7,6 +7,11 @@
     "type": "reads",
     "paths": [["write/references/workflows/write.md"]]
   },
+  "ui-copy-read": {
+    "type": "reads",
+    "paths": [["polish/ui-copy.md"]],
+    "excerpts": ["UI·문구 품질 기준"]
+  },
   "selected-route": {
     "type": "entry-first"
   },

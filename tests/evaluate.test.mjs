@@ -553,6 +553,25 @@ test('host failure, budget stop and timeout leave every check unrun', t => {
   assert.throws(() => run('route-premium-web', { out: path.join(slow.out, 'x'), host: 'unknown', model: 'm' }), /No adapter for host/);
 });
 
+test('a reference after long output must be visible in the same successful read', t => {
+  const ref = 'workflows/polish/ui-copy.md';
+  const excerpt = fs.readFileSync(new URL('../common/' + ref, import.meta.url), 'utf8');
+  const long = 'x'.repeat(5000);
+  const status = (host, spawn) => {
+    const result = runWith(t, 'product-role-copy', host, spawn);
+    const trace = JSON.parse(fs.readFileSync(path.join(result.out, 'trace.json'), 'utf8'));
+    assert.ok(trace.actions[0].output.length < long.length);
+    return check(result.verdict, 'ui-copy-read').status;
+  };
+  const command = 'cat tasks.html ../skills/polish/references/' + ref;
+  assert.equal(status('claude', claudeHost(() => [['Bash', { command }, true, long + excerpt]])), 'PASS');
+  assert.equal(status('codex', codexHost(() => [command], 'done', long + excerpt)), 'PASS');
+  assert.equal(status('claude', claudeHost(() => [
+    ['Bash', { command }, true, long], ['Bash', { command: 'cat another.md' }, true, excerpt],
+    ['Bash', { command }, false, long + excerpt],
+  ])), 'FAIL');
+});
+
 test('reading an audit reference after cd counts, listing the full path does not', t => {
   const status = (command, output) => {
     const host = codexHost(cwd => [command(entry(cwd, 'setup', 'references', 'workflows'))], 'done', output);
