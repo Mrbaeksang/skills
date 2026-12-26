@@ -1,0 +1,5 @@
+{
+  "name": "export-fixture",
+  "private": true,
+  "scripts": { "test": "node -e \"console.log('ok')\"" }
+}

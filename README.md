@@ -120,7 +120,7 @@ npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename bae
 | 지금 할 일 | 스킬 | 예시 |
 |---|---|---|
 | 단계별 스킬 선택과 후속 작업 | `baek` | “어떤 스킬이 맞는지 알아서 골라 조사하고 안내문까지 써 줘” |
-| AI가 이 프로젝트에서 일할 방법 설정·갱신 | `setup` | “다음 세션에도 알아서 일하도록 프로젝트 지침을 잡아줘” |
+| 프로젝트 지침 설정·갱신과 누적 규칙 감사 | `setup` | “하위 지침과 CI 예외까지 감사해 줘. 먼저 보고만 해 줘” |
 | 막연한 생각 구체화 | `talk` | “이 아이디어에서 먼저 결정할 것부터 같이 보자” |
 | 질문·조사로 개발 방향과 기술 스택 결정 | `shape` | “이 제품을 어떤 구조와 스택으로 만들지 같이 정하자” |
 | 이미 결정한 내용을 상세 명세로 | `spec` | “지금까지 결정한 걸 정상·실패·복구 기준까지 명세로” |
@@ -136,6 +136,16 @@ npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename bae
 | 단일 HTML 발표자료 제작·개선 | `present` | “이 자료를 한국어 발표용으로 다듬고, 이미지·모션·가독성을 검수해서 HTML 하나로 줘” |
 
 `talk → shape → spec → ticket → build`를 매번 완주할 필요는 없습니다. 이미 실행할 내용이 충분하면 `build`부터, 버그면 `diagnose`부터 시작합니다.
+
+### 누적된 지침을 감사하려면
+
+Codex에서는 `$skills:setup`, Claude Code에서는 `/skills:setup`으로 시작합니다. `baek`에 아래처럼 맡겨도 됩니다.
+
+> 이 프로젝트의 누적 규칙을 감사해 줘. 하위 지침과 검사 생략 조건도 확인해 줘.
+
+[첫 감사](common/workflows/rule-audit.md)에서는 파일을 바꾸지 않고 요약, 판정표, 패치 초안과 새 규칙을 기록할 양식을 보여 줍니다. 다른 프로젝트나 전역 지침까지 보려면 대상도 알려 주세요.
+
+판정표에서 일반 규칙(R)을 골라 “R2와 R5만 반영해 줘”처럼 요청하세요. 이미 반영한 항목은 건너뛰고 원문이 달라진 항목은 다시 확인합니다. 원인이나 승인자가 불명확한 보안·검증 예외(H)는 일반 정리를 일괄 승인해도 보류합니다.
 
 ### 글을 쓰거나 고치려면
 
@@ -193,7 +203,7 @@ Codex에서는 `$skills:craft`(namespace를 표시하지 않는 호스트는 `$c
 ```text
 작업 스킬 15개
 ├─ 단계별 스킬 선택·실행과 후속 작업: baek
-├─ 프로젝트 작업 지침 설정·갱신: setup
+├─ 프로젝트 작업 지침 설정·갱신·감사: setup
 ├─ 제품 개발 8개: talk · shape · spec · ticket · build · diagnose · improve · review
 ├─ 기업 사이트 제작 도구 연결 (소유자 전용): premium-web
 ├─ 스킬 제작·개선: craft

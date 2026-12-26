@@ -1,0 +1,7 @@
+---
+description: 문서 변경 검토
+globs: "docs/**/*.md"
+alwaysApply: false
+---
+
+문서만 바꾼 경우에는 독립 검토 없이 작성자의 자체 점검으로 마친다.
