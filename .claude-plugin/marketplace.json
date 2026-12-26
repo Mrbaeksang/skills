@@ -1,6 +1,6 @@
 {
   "name": "baeksang-skills",
-  "description": "Let baek ask the rules only you know, confirm a plan before building something new, select skills and carry results between steps for development, reviews, writing, skill creation and presentations. Includes the owner-only premium-web launcher for company sites.",
+  "description": "Let baek clarify requirements before building and choose skills for development, reviews, writing and presentations. Design UI copy around real actions and recovery, audit project instructions, and apply selected changes. Includes the owner-only premium-web launcher.",
   "owner": {"name": "Baeksang Skills contributors"},
   "plugins": [
     {"name": "skills", "source": "./plugins/skills"}

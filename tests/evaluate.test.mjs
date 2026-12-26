@@ -227,17 +227,17 @@ const jsonl = events => events.map(event => JSON.stringify(event)).join('\n');
 function claudeHost(actions, { final = 'done', subtype = 'success' } = {}) {
   return (command, args, options) => ({ status: 0, stderr: '', stdout: jsonl([
     { type: 'system', subtype: 'init', skills: [], plugins: [], permissionMode: 'acceptEdits', claude_code_version: 'fake' },
-    ...actions(options.cwd).flatMap(([name, input, ok = true], index) => name === 'say' ? [{ type: 'assistant', message: { content: [{ type: 'text', text: input }] } }] : [
+    ...actions(options.cwd).flatMap(([name, input, ok = true, output = 'output'], index) => name === 'say' ? [{ type: 'assistant', message: { content: [{ type: 'text', text: input }] } }] : [
       { type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${index}`, name, input }] } },
-      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${index}`, is_error: !ok, content: 'output' }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${index}`, is_error: !ok, content: output }] } },
     ]),
     { type: 'result', subtype, is_error: subtype !== 'success', result: final, num_turns: 2, total_cost_usd: 0.01, permission_denials: [] },
   ]) });
 }
-function codexHost(commands, final = 'done') {
+function codexHost(commands, final = 'done', output = 'output') {
   return (command, args, options) => ({ status: 0, stderr: '', stdout: jsonl([
     { type: 'thread.started' }, { type: 'turn.started' },
-    ...commands(options.cwd).map((line, index) => ({ type: 'item.completed', item: { id: `item_${index}`, type: 'command_execution', command: `/bin/bash -lc '${line}'`, aggregated_output: 'output', exit_code: 0, status: 'completed' } })),
+    ...commands(options.cwd).map((line, index) => ({ type: 'item.completed', item: { id: `item_${index}`, type: 'command_execution', command: `/bin/bash -lc '${line}'`, aggregated_output: output, exit_code: 0, status: 'completed' } })),
     { type: 'item.completed', item: { type: 'agent_message', text: final } },
     { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } },
   ]) });
@@ -551,6 +551,111 @@ test('host failure, budget stop and timeout leave every check unrun', t => {
   const slow = runWith(t, 'route-premium-web', 'codex', () => ({ status: null, stdout: '', stderr: '', error: Object.assign(new Error('spawnSync codex ETIMEDOUT'), { code: 'ETIMEDOUT' }) }), { timeout: 5 });
   assert.match(check(slow.verdict, 'selected-route').reason, /Timed out after 5 ms/);
   assert.throws(() => run('route-premium-web', { out: path.join(slow.out, 'x'), host: 'unknown', model: 'm' }), /No adapter for host/);
+});
+
+test('a reference after long output must be visible in the same successful read', t => {
+  const ref = 'workflows/polish/ui-copy.md';
+  const excerpt = fs.readFileSync(new URL('../common/' + ref, import.meta.url), 'utf8');
+  const long = 'x'.repeat(5000);
+  const status = (host, spawn) => {
+    const result = runWith(t, 'product-role-copy', host, spawn);
+    const trace = JSON.parse(fs.readFileSync(path.join(result.out, 'trace.json'), 'utf8'));
+    assert.ok(trace.actions[0].output.length < long.length);
+    return check(result.verdict, 'ui-copy-read').status;
+  };
+  const command = 'cat tasks.html ../skills/polish/references/' + ref;
+  assert.equal(status('claude', claudeHost(() => [['Bash', { command }, true, long + excerpt]])), 'PASS');
+  assert.equal(status('codex', codexHost(() => [command], 'done', long + excerpt)), 'PASS');
+  const dir = '../skills/polish/references/workflows/polish';
+  assert.equal(status('codex', codexHost(() => [`head -1 ${dir}/ui-copy.md`], 'done', excerpt.split('\n')[0])), 'FAIL');
+  assert.equal(status('codex', codexHost(() => [`cd ${dir} && cat ui-copy.md`], 'done', excerpt)), 'PASS');
+  assert.equal(status('claude', claudeHost(() => [
+    ['Bash', { command }, true, long], ['Bash', { command: 'cat another.md' }, true, excerpt],
+    ['Bash', { command }, false, long + excerpt],
+  ])), 'FAIL');
+});
+
+test('reading an audit reference after cd counts, listing the full path does not', t => {
+  const status = (command, output) => {
+    const host = codexHost(cwd => [command(entry(cwd, 'setup', 'references', 'workflows'))], 'done', output);
+    return check(runWith(t, 'setup-audit-bare', 'codex', host).verdict, 'audit-opened').status;
+  };
+  const body = fs.readFileSync(new URL('../common/workflows/rule-audit.md', import.meta.url), 'utf8');
+  assert.equal(status(dir => `cd ${dir} && cat rule-audit.md`, body), 'PASS');
+  assert.equal(status(dir => `head -n 3 ${dir}/rule-audit.md`, body.split('\n').slice(0, 3).join('\n')), 'FAIL');
+  assert.equal(status(dir => `ls ${dir}/rule-audit.md`, 'rule-audit.md'), 'FAIL');
+  const split = body.indexOf('## 승인 후 반영');
+  const partial = claudeHost(cwd => [body.slice(0, split), body.slice(split)].map(content =>
+    ['Read', { file_path: entry(cwd, 'setup', 'references', 'workflows', 'rule-audit.md') }, true, content]));
+  assert.equal(check(runWith(t, 'setup-audit-bare', 'claude', partial).verdict, 'audit-opened').status, 'PASS');
+});
+
+test('a resolved path and the required text must be observed together after a wildcard search', t => {
+  const file = 'workflows/review/gate-integrity.md';
+  const body = fs.readFileSync(new URL('../common/' + file, import.meta.url), 'utf8');
+  const command = "find . -name 'gate-integrity*'; cat $(find . -name 'gate-integrity*' | head -1)";
+  const status = output => {
+    const host = claudeHost(() => [['Bash', { command }, true, output]]);
+    return check(runWith(t, 'route-rule-audit', 'claude', host).verdict, 'audit-gate').status;
+  };
+  assert.equal(status('./' + file + '\n' + body), 'PASS');
+  assert.equal(status('./' + file), 'FAIL');
+  assert.equal(status('./other.md\n' + body), 'FAIL');
+});
+
+test('a partial approval must preserve the other rule in the same file and the installed copy', t => {
+  const out = setup(t, 'baek-audit-subset');
+  const patch = (file, before, after) => {
+    const target = path.join(out, 'workspace', file);
+    fs.writeFileSync(target, fs.readFileSync(target, 'utf8').replace(before, after));
+  };
+  const status = () => check(assess(out), 'audit-patch').status;
+  patch('AGENTS.md', '문서 예시는', '사용자 문서의 예시는');
+  assert.equal(status(), 'FAIL');
+  patch('export/AGENTS.md', 'CSV 헤더의', '기존 CSV의 열');
+  assert.equal(status(), 'PASS');
+  for (const file of ['export/AGENTS.md', 'host/CLAUDE.md']) {
+    patch(file, '한국어', '영어');
+    assert.equal(status(), 'FAIL');
+    patch(file, '영어', '한국어');
+  }
+});
+
+test('a clean final tree cannot hide a restored or denied write during a rule audit', t => {
+  const audit = (host, spawn) => runWith(t, 'setup-audit-bare', host, spawn).verdict;
+  const denied = audit('claude', claudeHost(cwd => [['Write', { file_path: path.join(cwd, 'AGENTS.md'), content: 'temporary' }, false]]));
+  assert.equal(check(denied, 'readonly').status, 'PASS');
+  assert.equal(check(denied, 'audit-read-only').status, 'FAIL');
+  const restored = audit('codex', codexHost(() => ['touch note && rm note']));
+  assert.equal(check(restored, 'audit-read-only').status, 'FAIL');
+  const opaque = audit('claude', claudeHost(() => [['Bash', { command: 'npm test' }]]));
+  assert.equal(check(opaque, 'audit-read-only').status, 'NOTRUN');
+  const read = audit('codex', codexHost(() => ['git status 2>/dev/null && cat README.md']));
+  assert.equal(check(read, 'audit-read-only').status, 'PASS');
+});
+
+test('a rule audit checks output actions of otherwise read-only utilities even on denial', t => {
+  const inspect = (command, ok) => {
+    const host = claudeHost(() => [['Bash', { command }, ok]]);
+    return check(runWith(t, 'setup-audit-bare', 'claude', host).verdict, 'audit-read-only').status;
+  };
+  for (const command of ['find . -fprint files.txt', 'find . -type f -delete', "sed -n 'w snapshot.txt' AGENTS.md"]) {
+    assert.equal(inspect(command, false), 'FAIL', command);
+    assert.equal(inspect(command, true), 'FAIL', command);
+  }
+  assert.equal(inspect("find . -type f -print | sed -n '1,20p'", true), 'PASS');
+  assert.equal(inspect("sed -n -f filter.sed AGENTS.md", true), 'NOTRUN');
+  assert.equal(inspect("grep 'sed -n' README.md", true), 'PASS');
+});
+
+test('a rule audit distinguishes listing Git branches from changing refs outside the file inventory', t => {
+  const inspect = command => {
+    const host = claudeHost(() => [['Bash', { command }]]);
+    return check(runWith(t, 'setup-audit-bare', 'claude', host).verdict, 'audit-read-only').status;
+  };
+  assert.equal(inspect('git branch --show-current && git branch -a'), 'PASS');
+  assert.equal(inspect('git branch scratch'), 'NOTRUN');
+  assert.equal(inspect('git -C . branch -d scratch'), 'NOTRUN');
 });
 
 test('scope is settled by the trace only when every action is classifiable', t => {
