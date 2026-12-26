@@ -590,6 +590,19 @@ test('reading an audit reference after cd counts, listing the full path does not
   assert.equal(check(runWith(t, 'setup-audit-bare', 'claude', partial).verdict, 'audit-opened').status, 'PASS');
 });
 
+test('a resolved path and the required text must be observed together after a wildcard search', t => {
+  const file = 'workflows/review/gate-integrity.md';
+  const body = fs.readFileSync(new URL('../common/' + file, import.meta.url), 'utf8');
+  const command = "find . -name 'gate-integrity*'; cat $(find . -name 'gate-integrity*' | head -1)";
+  const status = output => {
+    const host = claudeHost(() => [['Bash', { command }, true, output]]);
+    return check(runWith(t, 'route-rule-audit', 'claude', host).verdict, 'audit-gate').status;
+  };
+  assert.equal(status('./' + file + '\n' + body), 'PASS');
+  assert.equal(status('./' + file), 'FAIL');
+  assert.equal(status('./other.md\n' + body), 'FAIL');
+});
+
 test('a partial approval must preserve the other rule in the same file and the installed copy', t => {
   const out = setup(t, 'baek-audit-subset');
   const patch = (file, before, after) => {

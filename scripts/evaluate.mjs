@@ -361,7 +361,9 @@ function traceChecks(run, trace, out) {
     reads: ({ paths, excerpts }) => {
       const observed = fragment => {
         if (!excerpts) return mentioned(fragment);
-        const reads = referenceReads().filter(action => inputText(action).includes(fragment));
+        // A search followed by cat can print the resolved path instead of spelling it in the command.
+        const reads = referenceReads().filter(action => inputText(action).includes(fragment) ||
+          (action.kind === 'exec' && action.output?.replaceAll('\\', '/').split(/\r?\n/).some(line => line === fragment || line.endsWith('/' + fragment))));
         return excerpts.every(text => reads.some(action => action.output?.includes(text)));
       };
       const missing = paths.find(option => ![option].flat().some(observed));
