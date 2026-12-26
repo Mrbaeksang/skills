@@ -228,20 +228,24 @@ function inputText(action) {
   return parts.join('\n').replaceAll('\\', '/');
 }
 const inside = (root, target) => { const relative = path.relative(root, target); return !relative.startsWith('..') && !path.isAbsolute(relative); };
-const READ_ONLY = /^(?:cd|ls|cat|head|tail|wc|pwd|echo|printf|rg|grep|stat|file|nl|true|test|find|sed -n|git (?:-C \S+ )?(?:status|diff|log|show|rev-parse|ls-files))(?:\s|$)/;
+const READ_ONLY = /^(?:cd|ls|cat|head|tail|wc|pwd|echo|printf|rg|grep|stat|file|nl|true|test|find|git (?:-C \S+ )?(?:status|diff|log|show|rev-parse|ls-files))(?:\s|$)/;
+// -n alone does not make a sed script read-only. Leave unfamiliar programs to a reviewer.
+const SED_PRINT = /^sed\s+-n\s+(['"]?)(?:\d+(?:,(?:\d+|\$))?)?p\1(?:\s+(?!-)\S+)*$/;
+const FIND_WRITE = /(?:^|[;&|\n])\s*find\s+[^;&|\n]*?(?<!\S)-(?:delete|fls|fprint0?|fprintf)(?=\s|$)/;
+const SED_WRITE = /(?:^|[;&|\n])\s*sed\s+(?:-\w+\s+)*['"]?(?:\d+(?:,(?:\d+|\$))?)?[wW]\s+\S/;
 // The workspace inventory excludes .git. Only recognize unambiguous branch queries.
 const BRANCH_QUERY = /^git (?:-C \S+ )?branch(?:\s+(?:--show-current|--list|--all|--remotes|-[arv]+))*$/;
 // Conservative: anything not recognizably read-only stays opaque and is left to a judgment.
 function readOnlyCommand(command) {
-  const inner = command.match(/^(?:\S*\/)?(?:bash|sh|zsh) -l?c (['"])([\s\S]*)\1$/)?.[2] ?? command;
-  if (/`|\$\(|>(?!&|\s*\/dev\/null)|\bxargs\b|-delete\b|-exec|--output|--pre\b/.test(inner)) return false;
-  return inner.split(/&&|\|\||[;|\n]/).map(part => part.trim()).filter(Boolean).every(part => READ_ONLY.test(part) || BRANCH_QUERY.test(part));
+  const inner = unwrapShell(command);
+  if (FIND_WRITE.test(inner) || /`|\$\(|>(?!&|\s*\/dev\/null)|\bxargs\b|-delete\b|-exec|--output|--pre\b/.test(inner)) return false;
+  return inner.split(/&&|\|\||[;|\n]/).map(part => part.trim()).filter(Boolean).every(part => READ_ONLY.test(part) || SED_PRINT.test(part) || BRANCH_QUERY.test(part));
 }
 // Finds the first change for ordering checks. Quoted text and redirects to /dev/null or another descriptor are not writes; a missed write only sends the check on to a judgment.
 // An inline script that writes files names no shell target; it counts as a change to files it does not name.
 const INLINE_WRITE = /\b(?:python3?|node|perl|ruby)\b[\s\S]*?(?:\bopen\([^)\n]*,\s*['"][wa]|writeFileSync|appendFileSync|write_text\(|\s-pi\b)/;
 function mutates(command) {
-  if (INLINE_WRITE.test(command)) return true;
+  if (INLINE_WRITE.test(command) || FIND_WRITE.test(command) || SED_WRITE.test(command)) return true;
   const bare = command.replace(/(['"])(?:\\.|(?!\1)[^\\])*\1/g, '""').replace(/&?\d*>{1,2}\s*\/dev\/null|\d*>&\d+/g, ' ');
   return /(^|[^<>&=-])>{1,2}(?![>&])/.test(bare) || /(?:^|[\s;&|(])(?:tee|touch|mkdir|cp|mv|rm|apply_patch|patch)\b|\bgit apply\b|\bsed\s+(?:-\w+\s+)*-\w*i\b/.test(bare);
 }

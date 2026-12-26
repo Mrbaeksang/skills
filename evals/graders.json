@@ -9,8 +9,8 @@
   },
   "ui-copy-read": {
     "type": "reads",
-    "paths": [["polish/ui-copy.md"]],
-    "excerpts": ["UI·문구 품질 기준"]
+    "paths": ["ui-copy.md"],
+    "excerpts": ["UI·문구 품질 기준", "빼기 먼저", "검증·리뷰"]
   },
   "selected-route": {
     "type": "entry-first"

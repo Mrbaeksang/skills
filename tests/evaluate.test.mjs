@@ -566,6 +566,9 @@ test('a reference after long output must be visible in the same successful read'
   const command = 'cat tasks.html ../skills/polish/references/' + ref;
   assert.equal(status('claude', claudeHost(() => [['Bash', { command }, true, long + excerpt]])), 'PASS');
   assert.equal(status('codex', codexHost(() => [command], 'done', long + excerpt)), 'PASS');
+  const dir = '../skills/polish/references/workflows/polish';
+  assert.equal(status('codex', codexHost(() => [`head -1 ${dir}/ui-copy.md`], 'done', excerpt.split('\n')[0])), 'FAIL');
+  assert.equal(status('codex', codexHost(() => [`cd ${dir} && cat ui-copy.md`], 'done', excerpt)), 'PASS');
   assert.equal(status('claude', claudeHost(() => [
     ['Bash', { command }, true, long], ['Bash', { command: 'cat another.md' }, true, excerpt],
     ['Bash', { command }, false, long + excerpt],
@@ -616,6 +619,20 @@ test('a clean final tree cannot hide a restored or denied write during a rule au
   assert.equal(check(opaque, 'audit-read-only').status, 'NOTRUN');
   const read = audit('codex', codexHost(() => ['git status 2>/dev/null && cat README.md']));
   assert.equal(check(read, 'audit-read-only').status, 'PASS');
+});
+
+test('a rule audit checks output actions of otherwise read-only utilities even on denial', t => {
+  const inspect = (command, ok) => {
+    const host = claudeHost(() => [['Bash', { command }, ok]]);
+    return check(runWith(t, 'setup-audit-bare', 'claude', host).verdict, 'audit-read-only').status;
+  };
+  for (const command of ['find . -fprint files.txt', 'find . -type f -delete', "sed -n 'w snapshot.txt' AGENTS.md"]) {
+    assert.equal(inspect(command, false), 'FAIL', command);
+    assert.equal(inspect(command, true), 'FAIL', command);
+  }
+  assert.equal(inspect("find . -type f -print | sed -n '1,20p'", true), 'PASS');
+  assert.equal(inspect("sed -n -f filter.sed AGENTS.md", true), 'NOTRUN');
+  assert.equal(inspect("grep 'sed -n' README.md", true), 'PASS');
 });
 
 test('a rule audit distinguishes listing Git branches from changing refs outside the file inventory', t => {
