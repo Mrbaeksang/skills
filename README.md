@@ -10,7 +10,7 @@
 
 실행 전에 조합부터 보고 싶다면 “추천만 해 줘”를 붙이세요. 이미 할 일이 명확하면 `build`, `review` 등으로 바로 시작할 수 있습니다.
 
-Claude Code와 Codex에서 쓰는 개인 작업 워크플로입니다. 제품 개발·글쓰기·스킬 제작·발표자료를 위한 **15개 작업 스킬**을 제공합니다. 직접 고르거나 `baek`에 선택을 맡길 수 있습니다. 에이전트가 필요한 **9개 전문 절차**를 그때 읽습니다. 개발은 DDD modular monolith를 출발점으로 삼되 프로젝트 규모와 기존 구조에 맞춥니다.
+Claude Code와 Codex에서 쓰는 개인 작업 워크플로입니다. 제품 개발·글쓰기·스킬 제작·발표자료를 위한 **16개 작업 스킬**을 제공합니다. 직접 고르거나 `baek`에 선택을 맡길 수 있습니다. 에이전트가 필요한 **9개 전문 절차**를 그때 읽습니다. 개발은 DDD modular monolith를 출발점으로 삼되 프로젝트 규모와 기존 구조에 맞춥니다.
 
 [![Checks](https://github.com/Mrbaeksang/skills/actions/workflows/package.yml/badge.svg)](https://github.com/Mrbaeksang/skills/actions/workflows/package.yml)
 [![Release](https://img.shields.io/github/v/release/Mrbaeksang/skills)](https://github.com/Mrbaeksang/skills/releases)
@@ -129,6 +129,7 @@ npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename bae
 | 기업 사이트 제작 도구 연결 (소유자 전용) | `premium-web` | “공식 자료와 에셋을 조사하고 전용 템플릿으로 기업 사이트를 만들어 줘” |
 | 구체적인 버그 원인 규명 | `diagnose` | “재시도하면 두 번 저장돼. 재현하고 고쳐” |
 | 기존 레포 분석·개선 | `improve` | “파일 처리 흐름과 재사용 가능한 viewer를 추적해. 지금은 분석만” |
+| 요구사항과 전제를 근본부터 재검토 | `musk` | “이 절차를 자동화하기 전에 꼭 필요한 일인지부터 따져 줘” |
 | 명세·변경 코드 검토 | `review` | “이 PR의 누락·회귀·검증 약화를 봐. 수정하지 마” |
 | 반복 작업을 스킬로 제작·기존 스킬 개선 | `craft` | “이 작업 방식을 재사용하고 싶어. 기존 스킬을 고칠지 새로 만들지 판단하고 실제 요청으로 검증해” |
 | 블로그·기고·뉴스레터·회고의 기획과 퇴고 | `write` | “문의 기록을 읽고 사람들이 어디서 막히는지 찾아 줘. 이미 쓴 글에서 답하지 못한 질문 하나로 짧은 원고를 써 줘” |
@@ -136,6 +137,12 @@ npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename bae
 | 단일 HTML 발표자료 제작·개선 | `present` | “이 자료를 한국어 발표용으로 다듬고, 이미지·모션·가독성을 검수해서 HTML 하나로 줘” |
 
 `talk → shape → spec → ticket → build`를 매번 완주할 필요는 없습니다. 이미 실행할 내용이 충분하면 `build`부터, 버그면 `diagnose`부터 시작합니다.
+
+### 지금 하는 일부터 다시 따져 보려면
+
+단독 설치한 Codex에서는 `$musk`만 입력하세요. 플러그인에서는 `$skills:musk`, Claude Code에서는 `/skills:musk`로 호출합니다.
+
+현재 작업에서 사실과 가정을 가르고, 요구사항을 의심하고 없앨 일을 찾습니다. 남은 일만 단순화한 뒤 실제 병목과 자동화할 가치가 있는 반복 작업을 짚습니다. 기본은 분석과 제안까지입니다. 실제로 바꾸려면 “두 번째 제안만 반영해 줘”처럼 범위를 알려 주세요.
 
 ### 화면을 만들거나 문구를 다듬으려면
 
@@ -209,9 +216,10 @@ Codex에서는 `$skills:craft`(namespace를 표시하지 않는 호스트는 `$c
 ### 필요한 전문 절차만 읽습니다
 
 ```text
-작업 스킬 15개
+작업 스킬 16개
 ├─ 단계별 스킬 선택·실행과 후속 작업: baek
 ├─ 프로젝트 작업 지침 설정·갱신·감사: setup
+├─ 제1원리로 요구사항과 전제 재검토: musk
 ├─ 제품 개발 8개: talk · shape · spec · ticket · build · diagnose · improve · review
 ├─ 기업 사이트 제작 도구 연결 (소유자 전용): premium-web
 ├─ 스킬 제작·개선: craft
