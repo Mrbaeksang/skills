@@ -3,8 +3,14 @@
 Use `/skills:baek` in Claude Code or `$skills:baek` in Codex to delegate skill selection.
 It reads the relevant installed skills and carries results between tasks. Ask for recommendations only to stop before execution.
 
-Fifteen directly callable workflow skills: `baek`, `setup`, `talk`, `shape`, `spec`, `ticket`, `build`,
-`diagnose`, `improve`, `review`, `craft`, `write`, `visual-brief`, `present`, and `premium-web`.
+Run `/skills:musk` in Claude Code or `$skills:musk` in Codex without a prompt.
+It reviews the current project from first principles, questions assumptions and identifies work
+to remove before simplifying, speeding up or automating what remains. It only makes changes on request.
+
+**Workflow skills**
+
+`baek`, `setup`, `talk`, `shape`, `spec`, `ticket`, `build`, `diagnose`, `improve`, `review`,
+`musk`, `craft`, `write`, `visual-brief`, `present`, and `premium-web`.
 
 Use `craft` to create or improve reusable
 skills and verify their behavior; no prior shape or build invocation is required.
@@ -12,15 +18,18 @@ Use `write` to choose a topic, check the evidence, draft a post or edit a passag
 Use `visual-brief` for readable personal notes and shared documents and standalone HTML.
 Use `present` for source-grounded, self-contained HTML presentations with visual,
 interaction and offline checks; no development workflow prerequisite is required.
-Nine callable specialists: `domain`, `research`,
+
+**Specialists**
+
+`domain`, `research`,
 `architecture`, `test`, `verify`, `clean`, `polish`, `optimize`, and `upgrade`.
 Each installed skill includes only its reachable shared references, including nested
 specialist procedures. Read them when their trigger applies, not all at startup.
 Invoke any skill directly; sibling installations and the full workflow are not required.
 
 On Claude Code use `/skills:talk`, `/skills:build`, or the equivalent names. On Codex
-select the installed skill by its source and invoke `$talk`, `$build`, and the
-equivalent names. Specialist references share the same canonical procedures as direct
+use `$skills:talk` or `$skills:build`. Individually installed skills use the short form,
+such as `$musk`. Specialist references share the same canonical procedures as direct
 calls. Loading a reference is not spawning a subagent or proof of a native skill call.
 
 ## Corporate websites

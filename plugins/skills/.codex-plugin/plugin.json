@@ -1,6 +1,6 @@
 {
   "name": "skills",
   "version": "0.29.0",
-  "description": "Let baek clarify requirements before building and choose skills for development, reviews, writing and presentations. Design UI copy around real actions and recovery, audit project instructions, and apply selected changes. Includes the owner-only premium-web launcher.",
+  "description": "Use baek to plan and carry out development, reviews, writing and presentations. Run musk with no prompt to question assumptions from first principles and find work to eliminate. Includes UI writing, project instruction audits and the owner-only premium-web launcher.",
   "skills": "./skills/"
 }
