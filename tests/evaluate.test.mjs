@@ -24,6 +24,10 @@ test('README task catalog and counts match the shipped skills', () => {
   const specialists = [...tree.matchAll(/→ ([a-z-]+)/g)].map(match => match[1]);
   const shipped = fs.readdirSync(new URL('../skills/', import.meta.url)).sort();
   assert.deepEqual([...tasks, ...specialists].sort(), shipped);
+  const pluginReadme = fs.readFileSync(new URL('../adapters/README.md', import.meta.url), 'utf8');
+  for (const name of shipped) {
+    assert.ok(pluginReadme.includes(`\`${name}\``), `adapters/README.md is missing ${name}`);
+  }
   assert.ok(readme.includes(`**${tasks.length}개 작업 스킬**`));
   assert.ok(readme.includes(`**${specialists.length}개 전문 절차**`));
 });
