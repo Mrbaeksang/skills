@@ -141,7 +141,7 @@ npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename bae
 
 ### 지금 하는 일부터 다시 따져 보려면
 
-[`musk`](skills/musk/SKILL.md)를 개별 설치한 Codex에서는 `$musk`만 입력하세요. 플러그인을 쓴다면 Codex에서는 `$skills:musk`, Claude Code에서는 `/skills:musk`를 입력하세요.
+[`musk`](skills/musk/SKILL.md)를 개별 설치한 Codex에서는 `$musk`만 입력하세요. 플러그인을 쓴다면 Codex에서는 `$skills:musk`, Claude Code에서는 `/skills:musk`를 입력하세요. `baek`에 “자동화하기 전에 이 일이 꼭 필요한지부터 따져 줘”라고 맡겨도 됩니다.
 
 예를 들어 오전 10시까지 시간표를 올리려고 PDF 생성을 자동화하려 합니다. 그런데 신청 페이지는 CSV만 읽고, PDF는 9시 반 전에 완성되는데도 매번 10시 15분에 게시를 시작합니다. 이때 `musk`는 PDF가 꼭 필요한지, 게시를 더 일찍 시작하려면 무엇이 필요한지부터 살핍니다.
 
@@ -154,6 +154,8 @@ npx skills@latest add Mrbaeksang/skills --agent codex --skill build --rename bae
 `baek`에 평소처럼 부탁하면 됩니다. `build`는 따로 UX 라이팅을 요청하지 않아도 화면을 만들 때 [사용자가 보게 될 말](common/workflows/polish/ui-copy.md)을 실제 동작과 맞춥니다. 예약할 수 있는지 조회하는 버튼은 **예약 가능 여부 보기**, 예약을 확정하는 버튼은 **예약하기**처럼 구별합니다.
 
 기존 화면을 다듬을 때는 `polish`를 쓰세요. 잘못 입력한 값은 어디서 어떻게 고칠 수 있는지 알려 줍니다. 저장됐는지 알 수 없을 때는 실패로 단정하지 않고, 다시 열면 결과를 볼 수 있는지 확인한 뒤에만 그 방법을 안내합니다. 문구와 바꿀 위치를 이미 정했다면 `build`에 그 부분만 맡기세요.
+
+효과 이름을 몰라도 됩니다. 예를 들어 “예약하기를 눌렀는데 반응이 없어서 또 눌렀어”라고 하면 [누른 뒤 어떤 변화가 필요한지](common/workflows/design/interaction.md) 살핍니다. 처리가 길어지면 버튼 안에 진행 상태를 보여 주고, 예약이 확정돼야 완료를 알립니다. 바로 끝나면 로딩을 생략합니다. 구현한 반응은 실제 화면에서 눌러 확인합니다.
 
 ### 누적된 지침을 감사하려면
 
