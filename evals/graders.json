@@ -1,4 +1,13 @@
 {
+  "musk-applied": {
+    "type": "entry-order",
+    "sequence": ["baek", "musk"]
+  },
+  "interaction-read": {
+    "type": "reads",
+    "paths": ["design/interaction.md"],
+    "excerpts": ["상호작용의 표현", "피드백"]
+  },
   "write-applied": {
     "type": "entry-order",
     "sequence": ["baek", "write"]

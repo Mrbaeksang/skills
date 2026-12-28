@@ -3,6 +3,10 @@
 Use `/skills:baek` in Claude Code or `$skills:baek` in Codex to delegate skill selection.
 It reads the relevant installed skills and carries results between tasks. Ask for recommendations only to stop before execution.
 
+Describe what happens when you use a screen. For example, “I tapped Reserve twice because nothing changed.”
+`build` and `polish` choose feedback for the action and check it on screen. A quick response can skip
+the loading indicator. A pending request should never look like a confirmed reservation.
+
 Run `/skills:musk` in Claude Code or `$skills:musk` in Codex without a prompt.
 It reviews the current project from first principles, questions assumptions and identifies work
 to remove before simplifying, speeding up or automating what remains. It only makes changes on request.
