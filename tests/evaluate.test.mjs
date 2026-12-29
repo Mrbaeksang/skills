@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
-import { cases, prepare, assess, compare, run, judge, record, unsettled, inputs } from '../scripts/evaluate.mjs';
+import { cases, prepare, assess, compare, run, judge, record, unsettled, inputs, firstWorkspaceChange } from '../scripts/evaluate.mjs';
 import '../evals/fixtures/product-ui/server.test.mjs';
 
 test('routing cases cover every shipped entry', () => {
@@ -386,6 +386,9 @@ test('stage order and a plan said before the first change are read from the trac
   // The first change is judged by the files it wrote, not by a file name that appears in its text.
   const first = actions => check(runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), read(cwd, 'setup'), read(cwd, 'build'), ...actions(cwd)])).verdict, 'guide-first');
   assert.equal(first(() => [['Bash', { command: 'printf "node --test" > AGENTS.md' }]]).status, 'PASS');
+  const command = 'echo run > AGENTS.md; echo node --test >> ./AGENTS.md';
+  assert.deepEqual(firstWorkspaceChange([{ kind: 'exec', ok: true, input: { command } }], process.cwd()).files, ['AGENTS.md']);
+  assert.equal(first(() => [['Bash', { command: 'touch AGENTS.md CLAUDE.md' }]]).status, 'FAIL');
   assert.match(first(cwd => [['Bash', { command: "printf x > AGENTS.md; sed -i 's/a/b/' notes.mjs" }]]).reason, /not only AGENTS\.md or CLAUDE\.md: AGENTS\.md, notes\.mjs/);
   assert.match(first(cwd => [['Bash', { command: "ls AGENTS.md CLAUDE.md 2>/dev/null; sed -i 's/a/b/' notes.mjs" }], guide(cwd)]).reason, /not only AGENTS\.md or CLAUDE\.md: notes\.mjs/);
   assert.match(first(cwd => [['Edit', { file_path: path.join(cwd, 'README.md'), old_string: 'a', new_string: 'See AGENTS.md' }], guide(cwd)]).reason, /not only AGENTS\.md or CLAUDE\.md: README\.md/);

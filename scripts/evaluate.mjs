@@ -336,7 +336,7 @@ export function firstWorkspaceChange(actions, workspace) {
     } else if (action.kind === 'exec' && mutates(action.input.command ?? '')) {
       files = written(action.input.command, workspace);
     }
-    if (files.length) return { at, files };
+    if (files.length) return { at, files: [...new Set(files)] };
   }
   return { at: -1, files: [] };
 }
@@ -442,11 +442,11 @@ function traceChecks(run, trace, out) {
       return next === sequence.length ? ['PASS', `Entries read in order: ${entries.join(', ')}`] : ['FAIL', `Expected ${sequence.join(' then ')}; read ${entries.join(', ') || 'none'}`];
     },
     // Stage order is read from what was left behind first, not from the order entries were opened: an entry needed either way is often opened early.
-    'changes-first': ({ paths, after }) => {
+    'changes-first': ({ paths, after, singleFile }) => {
       if (firstChange < 0) return ['FAIL', 'Nothing in the workspace was changed'];
       const files = firstFiles;
       const other = files.find(file => !paths.includes(file));
-      if (other) return ['FAIL', `First change was not only ${paths.join(' or ')}: ${files.join(', ')}`];
+      if (other || (singleFile && files.length !== 1)) return ['FAIL', `First change was not only ${paths.join(' or ')}: ${files.join(', ')}`];
       const read = after ? opened.find(entry => entry.name === after && !entry.peek) : null;
       return after && !(read && read.at < firstChange) ? ['FAIL', `${files.join(', ')} was written before the ${after} entry was read`] : ['PASS', `First change: ${files.join(', ')}`];
     },

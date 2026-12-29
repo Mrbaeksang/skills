@@ -278,6 +278,7 @@
   },
   "guide-first": {
     "type": "changes-first",
+    "singleFile": true,
     "paths": [
       "AGENTS.md",
       "CLAUDE.md"
