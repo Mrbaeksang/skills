@@ -39,14 +39,15 @@ sync 결과를 diff로 검토하고 필요한 변경만 커밋합니다. 사용�
 
 smoke:install은 격리된 임시 프로젝트에 실제 Skills CLI로 설치하고 포함 파일을 확인합니다. 모델 실행이나 browser 검증 성공을 의미하지 않습니다.
 
-격리 평가도 설치본이 아닙니다. 설치본에서는 사용자의 전역 지침과 슬래시 호출이 함께 적용되어 같은 요청의 결과가 달라질 수 있습니다. `baek`처럼 사용자가 직접 부르는 흐름을 바꿨으면 릴리스 전에 배포본을 임시 plugin으로 올려 실제 호스트에서 호출해 봅니다. 설치본과 구분되도록 복사본의 plugin 이름을 바꿉니다.
+격리 평가만으로는 전역 지침과 실제 호출의 영향을 알 수 없습니다. `baek`를 바꿀 때는 배포 전 `candidate`, 병합·갱신 후 `installed`로 아래 두 과제를 각각 세 번 이상 실행합니다. Claude Code의 실제 모델을 호출하며 CI에는 포함하지 않습니다. 모델 이름과 아직 존재하지 않는 출력 경로를 지정하세요.
 
 ```sh
-cp -r plugins/skills /tmp/probe-plugin   # 복사본 .claude-plugin/plugin.json의 name을 sx처럼 바꾼다
-cd <임시 프로젝트>
-claude -p "/sx:baek <요청>" --plugin-dir /tmp/probe-plugin --permission-mode acceptEdits --no-session-persistence --output-format stream-json --verbose
+node scripts/smoke-baek.mjs candidate baek-setup-minimal-rule MODEL .artifacts/short-1
+node scripts/smoke-baek.mjs candidate baek-plan-first MODEL .artifacts/long-1
 ```
 
-출력에서 호출한 스킬과 순서를 보고 임시 프로젝트에 남은 파일을 확인합니다. 한 번의 실행은 뒤집히므로 같은 요청을 세 번 이상 실행하고, 요청 형태도 둘 이상(짧은 요청, 조건을 자세히 적은 요청)으로 확인합니다. 짧은 요청에서 통과한 수정이 긴 요청에서 실패한 적이 있습니다. 병합 뒤에는 설치본(`/skills:baek`)으로 같은 요청을 다시 확인합니다. 여기서 드러난 실패는 경쟁하는 지침을 사례의 요청에 넣어 평가 사례로 옮깁니다. 평가 도구는 한 번의 요청만 실행하므로, 이어지는 대화에 닿는 변경은 `codex exec`와 `codex exec resume <id>`로 여러 턴을 보내 확인합니다. 중간의 짧은 턴에만 `-c model_auto_compact_token_limit=30000`을 주면 압축이 일어나, 압축 뒤에도 스킬을 다시 여는지 볼 수 있습니다.
+출력 경로의 상위 폴더는 미리 준비합니다. `candidate`는 bundle 사본의 이름을 `sx`로 바꿔 `/sx:baek`로 호출하고 `installed`는 현재 등록된 `/skills:baek`를 사용합니다. 첫 안내, setup 호출, 첫 쓰기 대상, build 호출 순서와 실제 결과를 확인합니다. `result.json`과 `host.jsonl`에서 권한 거부와 호출 경로도 확인합니다. 현장 검증은 릴리스 평가와 분리합니다. 실패를 재현할 때는 경쟁하는 지침을 사례 요청에 포함합니다.
+
+평가 도구는 한 번의 요청만 실행하므로, 이어지는 대화에 닿는 변경은 `codex exec`와 `codex exec resume <id>`로 여러 턴을 보내 확인합니다. 중간의 짧은 턴에만 `-c model_auto_compact_token_limit=30000`을 주면 압축이 일어나, 압축 뒤에도 스킬을 다시 여는지 볼 수 있습니다.
 
 단독 설치는 `npm run smoke:install -- <저장소 URL 또는 절대 경로> talk`처럼 검사합니다. 선택한 스킬만 설치됐는지, 모든 참조가 자체 폴더 안에서 해결되는지, 원본 bytes와 같은지 확인합니다. 신규 스킬의 실제 판단은 별도 사례로 평가하고 패키징 통과를 행동 검증으로 보고하지 않습니다. UI 시각적 판단은 [시각 품질 행동 fixture](../fixtures/visual-quality/README.md)의 장식 과잉·브랜드 예외·문구만 수정 사례로 별도 평가하며, 모델/환경·diff·실제 UI 관찰과 NOTRUN을 기록합니다.

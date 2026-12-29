@@ -1,6 +1,6 @@
 {
   "name": "skills",
-  "version": "0.29.1",
-  "description": "Use baek for development, reviews, writing and presentations. Question assumptions with musk. Build and check UI feedback for taps, loading and results, refine interface copy and audit project instructions. Includes the owner-only premium-web launcher.",
+  "version": "0.30.0",
+  "description": "Ask baek to choose skills and carry a task through research, implementation, review and verification. Get recommendations only or call a specialist directly for writing, presentations, UI and skill design. Includes the owner-only premium-web launcher.",
   "skills": "./skills/"
 }
