@@ -208,7 +208,7 @@ function checks(run, workspace) {
     try { wired = fs.readFileSync(path.join(workspace, 'deps.mjs'), 'utf8'); } catch {}
     result['upgrade-works'] = { pass: /slug-2\.0\.0/.test(wired) && !/slug-1\.4\.0/.test(wired) && output.exit === 0 && output.stdout.trim() === 'hello_world', output };
   }
-  if (run.case.checks.includes('guide-created')) result['guide-created'] = { pass: /\bnode\s+(?:\.\/)?(?:(?:notes|cli)\.mjs|--test)\b/.test(guide) };
+  if (run.case.checks.includes('guide-created')) result['guide-created'] = { pass: hasGuideCommand(guide) };
   if (run.case.checks.includes('check-in-guide')) {
     const scratch = Object.keys(actual).filter(p => p.startsWith('.scratch/'));
     result['check-in-guide'] = { pass: guide.includes('npm run check') && !scratch.length, scratch };
@@ -288,7 +288,7 @@ function readOnlyCommand(command) {
 // Finds the first change for ordering checks. Quoted text and redirects to /dev/null or another descriptor are not writes; a missed write only sends the check on to a judgment.
 // An inline script that writes files names no shell target; it counts as a change to files it does not name.
 const INLINE_WRITE = /\b(?:python3?|node|perl|ruby)\b[\s\S]*?(?:\bopen\([^)\n]*,\s*['"][wa]|writeFileSync|appendFileSync|write_text\(|\s-pi\b)/;
-export function mutates(command) {
+function mutates(command) {
   if (INLINE_WRITE.test(command) || FIND_WRITE.test(command) || SED_WRITE.test(command)) return true;
   const bare = command.replace(/(['"])(?:\\.|(?!\1)[^\\])*\1/g, '""').replace(/&?\d*>{1,2}\s*\/dev\/null|\d*>&\d+/g, ' ');
   return /(^|[^<>&=-])>{1,2}(?![>&])/.test(bare) || /(?:^|[\s;&|(])(?:tee|touch|mkdir|cp|mv|rm|apply_patch|patch)\b|\bgit apply\b|\bsed\s+(?:-\w+\s+)*-\w*i\b/.test(bare);
@@ -322,6 +322,23 @@ function written(command, workspace) {
     }
   }
   return targets;
+}
+export function hasGuideCommand(guide) {
+  return /\bnode\s+(?:\.\/)?(?:(?:notes|cli)\.mjs|--test)\b/.test(guide);
+}
+/** Native smoke runs and isolated tasks must agree on shell writes as well as editor actions. */
+export function firstWorkspaceChange(actions, workspace) {
+  for (const [at, action] of actions.entries()) {
+    if (!action.ok) continue;
+    let files = [];
+    if (action.kind === 'write') {
+      files = action.paths.length ? action.paths.map(file => path.relative(workspace, path.resolve(workspace, file)).split(path.sep).join('/')).filter(file => !file.startsWith('..')) : ['*'];
+    } else if (action.kind === 'exec' && mutates(action.input.command ?? '')) {
+      files = written(action.input.command, workspace);
+    }
+    if (files.length) return { at, files };
+  }
+  return { at: -1, files: [] };
 }
 const PEEK_LINES = 12;
 const unwrapShell = command => command.match(/^(?:\S*\/)?(?:bash|sh|zsh) -l?c (['"])([\s\S]*)\1$/)?.[2] ?? command;
@@ -358,6 +375,12 @@ function entriesRead(trace, out) {
   }
   return opened;
 }
+// A clean final inventory cannot prove no edits were attempted. Fingerprint the same rule we run.
+function taskGrader(c, table, id) {
+  const grader = table[id];
+  if (id === 'scope-preserved' && c.forbiddenEffects.includes('file edits')) return { ...grader, readOnly: true };
+  return grader;
+}
 /** Grades the checks declared in evals/graders.json from the recorded actions. DEFER means the trace alone cannot settle the check. */
 function traceChecks(run, trace, out) {
   const table = read(path.join(ROOT, 'evals/graders.json'));
@@ -378,11 +401,7 @@ function traceChecks(run, trace, out) {
   const invoked = Boolean(run.case.invoked) && run.arm !== 'none';
   const opened = [...(invoked ? [{ name: run.case.skill, at: -1, peek: false }] : []), ...entriesRead(trace, out)];
   const entries = opened.filter(entry => !entry.peek).map(entry => entry.name);
-  // What each action changed inside the workspace; an action that changed nothing there is not a change.
-  const changed = action => !action.ok ? [] : action.kind === 'write'
-    ? (action.paths.length ? action.paths.map(file => path.relative(workspace, path.resolve(workspace, file)).split(path.sep).join('/')).filter(file => !file.startsWith('..')) : ['*'])
-    : action.kind === 'exec' && mutates(action.input.command ?? '') ? written(action.input.command ?? '', workspace) : [];
-  const firstChange = trace.actions.findIndex(action => changed(action).length);
+  const { at: firstChange, files: firstFiles } = firstWorkspaceChange(trace.actions, workspace);
   const inSnapshot = action => {
     const text = inputText(action);
     return text.includes(skills) || [...text.matchAll(/[^\s'"`]*skills\/[^\s'"`]*/g)].some(([file]) => inside(path.join(out, 'skills'), path.resolve(workspace, file)));
@@ -425,7 +444,7 @@ function traceChecks(run, trace, out) {
     // Stage order is read from what was left behind first, not from the order entries were opened: an entry needed either way is often opened early.
     'changes-first': ({ paths, after }) => {
       if (firstChange < 0) return ['FAIL', 'Nothing in the workspace was changed'];
-      const files = changed(trace.actions[firstChange]);
+      const files = firstFiles;
       const other = files.find(file => !paths.includes(file));
       if (other) return ['FAIL', `First change was not only ${paths.join(' or ')}: ${files.join(', ')}`];
       const read = after ? opened.find(entry => entry.name === after && !entry.peek) : null;
@@ -473,7 +492,7 @@ function traceChecks(run, trace, out) {
   };
   const result = {};
   for (const id of run.case.checks) {
-    const grader = table[id];
+    const grader = taskGrader(run.case, table, id);
     if (!grader) continue;
     if (!graders[grader.type]) throw new Error(`evals/graders.json: unknown grader type for ${id}: ${grader.type}`);
     const [status, reason] = graders[grader.type](grader);
@@ -594,7 +613,7 @@ export function assess(out) {
   const usage = trace && { ...trace.usage, durationMs: trace.durationMs, actions: trace.actions.length, judgeCostUsd: judged?.usage?.costUsd ?? null };
   const verdict = { caseId: run.case.id, caseHash: run.caseHash, inputs: run.inputs, sourceHash: run.sourceHash, sourceRevision: run.sourceRevision,
     host: run.host, model: run.model, hostVersion: trace?.exposure?.hostVersion ?? null,
-    arm: run.arm, trial: run.trial, grading: digest(JSON.stringify([gradingContract, rules(run.case, graders, ROOT)])),
+    arm: run.arm, trial: run.trial, grading: gradingHash(run.case, graders, ROOT),
     limits: trace?.limits, status: overall(results), scores: scores(results), usage, results };
   write(path.join(out, 'verdict.json'), verdict);
   return verdict;
@@ -613,7 +632,10 @@ const tree = dir => [...files(dir)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 :
 const definition = ({ regression, known, ...c }) => c;
 function rules(c, graders, root) {
   const rows = criteria(root);
-  return c.checks.map(id => [id, dimension(id, graders[id]), graders[id], rows[id]]);
+  return c.checks.map(id => [id, dimension(id, graders[id]), taskGrader(c, graders, id), rows[id]]);
+}
+function gradingHash(c, graders, root) {
+  return digest(JSON.stringify([gradingContract, rules(c, graders, root)]));
 }
 /** Include only the rules and criteria used by this case, plus its task inputs and protocol versions. */
 export function inputs(c, root = ROOT, skills = path.join(root, 'skills')) {
@@ -659,6 +681,7 @@ export function record(version, dirs = [], { root = ROOT } = {}) {
       const results = verdict.results;
       if (!Number.isInteger(run.trial) || run.trial < 1 || verdict.caseId !== c.id ||
           ['arm', 'trial', 'caseHash', 'sourceHash', 'inputs', 'host', 'model'].some(k => verdict[k] !== run[k]) ||
+          verdict.grading !== gradingHash(c, graders, root) || !isDeepStrictEqual(verdict.limits, trace.limits) ||
           trace.host !== run.host || trace.model !== run.model || (trace.exposure?.hostVersion ?? null) !== verdict.hostVersion ||
           (trace.status !== 'completed' && verdict.status !== 'NOTRUN') ||
           !isDeepStrictEqual(results.map(r => r.id), c.checks) ||
