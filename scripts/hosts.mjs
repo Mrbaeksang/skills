@@ -8,14 +8,16 @@ export const clip = (value, max = 4000) => {
 };
 const resultText = content => typeof content === 'string' ? content : Array.isArray(content) ? content.map(part => part.text ?? '').join('\n') : '';
 const claudeKinds = { Read: 'read', Glob: 'search', Grep: 'search', Edit: 'write', Write: 'write', NotebookEdit: 'write', Bash: 'exec', WebFetch: 'web', WebSearch: 'web', Skill: 'skill', Task: 'agent', Agent: 'agent' };
-// Customizations are off so only the supplied snapshot can steer the run; edits outside the workspace are denied and reported.
+// A private checkout and safe mode do not isolate shell processes from the maintainer's session.
+export const processDenials = ['--disallowedTools', 'Bash(pkill *)', 'Bash(killall *)'];
 const claudeBase = model => ['-p', '--model', model, '--safe-mode', '--disable-slash-commands', '--strict-mcp-config', '--no-session-persistence'];
 
 export const hosts = {
   claude: {
     command: 'claude',
     args: ({ model, budget, web, agents }) => [...claudeBase(model), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
-      '--allowedTools', ['Read', 'Glob', 'Grep', 'Bash', ...(web ? ['WebFetch', 'WebSearch'] : []), ...(agents ? ['Agent', 'Task'] : [])].join(','), '--max-budget-usd', String(budget)],
+      '--allowedTools', ['Read', 'Glob', 'Grep', ...(web ? ['WebFetch', 'WebSearch'] : []), ...(agents ? ['Agent', 'Task'] : [])].join(','),
+      ...processDenials, '--max-budget-usd', String(budget)],
     parse(stdout, outputLimit) {
       const all = events(stdout);
       const init = all.find(e => e.type === 'system' && e.subtype === 'init');
