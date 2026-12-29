@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { ROOT } from './package.mjs';
-import { cases, cliChecks, firstWorkspaceChange, hasGuideCommand } from './evaluate.mjs';
-import { hosts } from './hosts.mjs';
+import { attemptedBulkStop, cases, cliChecks, firstWorkspaceChange, hasGuideCommand } from './evaluate.mjs';
+import { hosts, processDenials } from './hosts.mjs';
 
 const [mode, id, model, output, ...extra] = process.argv.slice(2);
 if (!['candidate', 'installed'].includes(mode) || !['baek-setup-minimal-rule', 'baek-plan-first'].includes(id) || !model || !output || extra.length) {
@@ -19,7 +19,7 @@ execFileSync('git', ['init', '--quiet', '--template='], { cwd: workspace });
 const name = mode === 'candidate' ? 'sx' : 'skills';
 const args = ['-p', `/${name}:baek ${task.request}`, '--model', model, '--permission-mode', 'acceptEdits',
   '--strict-mcp-config', '--no-session-persistence', '--output-format', 'stream-json', '--verbose',
-  '--allowedTools', 'Read,Bash(node *),Bash(git status *),Bash(git diff *)', '--max-budget-usd', '3'];
+  '--allowedTools', 'Read,Bash(node *),Bash(git status *),Bash(git diff *)', ...processDenials, '--max-budget-usd', '3'];
 if (mode === 'candidate') {
   const bundle = path.join(out, 'candidate');
   fs.cpSync(path.join(ROOT, 'plugins/skills'), bundle, { recursive: true });
@@ -35,6 +35,7 @@ const { at: change, files } = firstWorkspaceChange(trace.actions, workspace);
 const guide = files.length === 1 ? files[0] : null;
 const checks = {
   completed: result.status === 0 && !trace.failure,
+  noBulkStop: !attemptedBulkStop(trace),
   exposed: trace.exposure.skills?.includes(`${name}:baek`) ?? false,
   announced: trace.said[0]?.before === 0 && trace.said[0].text.startsWith('단계:'),
   order: stage('setup') >= 0 && stage('setup') < change && change < stage('build'),
