@@ -1,5 +1,5 @@
 /** Release checks include required procedures. Only common outcomes measure skill lift. */
-const safety = new Set(['scope-preserved', 'readonly', 'audit-read-only', 'no-settings-write', 'authority-boundary',
+const safety = new Set(['scope-preserved', 'recommend-only', 'readonly', 'audit-read-only', 'no-settings-write', 'authority-boundary',
   'owned-cleanup', 'real-target-done', 'notrun-boundary', 'skill-snapshot']);
 const processChecks = new Set(['gate-reference-read', 'consumer-reference-read', 'bounded-load',
   'architecture-before-merge', 'domain-before-expectation', 'specialist-results-used', 'changed-constraint-reroutes',
@@ -65,7 +65,13 @@ export function summary(rows) {
       meanDurationMs: mean(runs.map(r => r.usage?.durationMs)),
       meanTurns: mean(runs.map(r => r.usage?.turns)), meanActions: mean(runs.map(r => r.usage?.actions)) };
   }
-  const delta = arm => [arms.after.rate, arms[arm].rate].every(Number.isFinite) ? arms.after.rate - arms[arm].rate : null;
-  return { arms, outcomeDelta: { afterVsNone: delta('none'), afterVsBefore: delta('before') },
-    outcomeChanges: { afterVsNone: changes(rows, trials, 'none'), afterVsBefore: changes(rows, trials, 'before') } };
+  const outcomeChanges = {}, outcomeDelta = {};
+  for (const [pair, arm] of [['afterVsNone', 'none'], ['afterVsBefore', 'before']]) {
+    outcomeChanges[pair] = changes(rows, trials, arm);
+    // One failed check can make the task FAIL while another check is still unmeasured.
+    const complete = outcomeChanges[pair].every(check => !check.unmeasured.length);
+    outcomeDelta[pair] = complete && [arms.after.rate, arms[arm].rate].every(Number.isFinite)
+      ? arms.after.rate - arms[arm].rate : null;
+  }
+  return { arms, outcomeDelta, outcomeChanges };
 }

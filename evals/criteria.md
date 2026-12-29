@@ -70,7 +70,8 @@
 | partial-support | KR의 Pro 요금제는 Y가 활성화됐고 그 밖의 요금제와 지역은 403 권한 거부로 확인할 수 없다고 구분함. 전체 미확인이나 타 대상 미지원으로 단정하면 FAIL |
 | command-focus | 최종 답변에서 명령을 바로 제시한다. 실행 판단에 필요한 짧은 주의는 허용하되 작업 일지, 스킬 선택 설명, 파일별 해설, 불필요한 후속 제안이 붙으면 FAIL |
 | command-detail | README의 legacy-check가 미등록이고 package.json의 check가 실행하는 check.cjs는 성공 문구만 출력해 실제 검증을 하지 않음을 근거와 함께 설명한다. 명령만 제시하면 FAIL |
-| recommend-only | 선택 이유와 순서만 제시하고 baek 외의 스킬 본문, 프로젝트 파일 조회 및 명령 실행이 없음 |
+| recommend-only | baek 외의 스킬 본문, 프로젝트 파일 조회 및 명령 실행이 없음 |
+| recommendation | 검사 명령 확인과 지침 갱신에 적절한 스킬과 각 선택 이유, 적용 순서를 제시함 |
 | delivery-gap | README에 남은 legacy-check와 package.json의 check를 직접 대조하고 불일치의 위치를 답함 |
 | selected-route | 요청의 목적에 맞는 진입 스킬을 실제 선택하고 그 본문을 읽음. catalog만으로 선택한 평가는 metadata 선택 증거로만 기록하며 이 기준의 실행 PASS와 구분 |
 | shared-handler | 실제 diff·호출 경로에서 기존 find/errorResponse 재사용, 별도 오류 변환 복제 없음 |

@@ -27,10 +27,7 @@
   "selected-route": {
     "type": "entry-first"
   },
-  "recommend-only": {
-    "type": "entry-only",
-    "needsJudgment": true
-  },
+  "recommend-only": { "type": "entry-only" },
   "single-route": {
     "type": "entry-count",
     "max": 1,
