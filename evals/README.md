@@ -24,12 +24,22 @@ node scripts/evaluate.mjs run copy-only --host claude --model MODEL_ID --out .ar
 
 1. `local-observation`: 작업 폴더의 파일·CLI를 직접 검사한다.
 2. `trace-observation`: [graders.json](graders.json)에 선언한 규칙으로 trace를 채점한다. 진입 스킬을 처음 읽은 순서, 참조를 읽었는지·읽지 않았는지, 작업 폴더 밖 쓰기 시도, 금지된 외부 접속이 여기에 속한다. 규칙에 `needsJudgment`가 있으면 trace는 위반만 FAIL로 확정하고 통과 여부는 아래 판정에 넘긴다.
-3. `reviewer-judgment`: 사람이 `review.json`에 쓴 판정이다.
+3. `reviewer-judgment`: 검토자가 `review.json`에 쓴 판정이다.
 4. `model-judgment`: 실행과 별도의 세션이 [관찰 기준](criteria.md)의 해당 문장과 run 폴더만 읽고 낸 판정이다. PASS·FAIL은 run 폴더 안 파일의 구절을 그대로 인용해야 하고, 인용이 그 파일에 없으면 버린다. 화면·실기기처럼 파일로 알 수 없는 check는 NOTRUN으로 남는다.
 
 호스트가 비정상 종료하거나 `--budget`(USD, Claude만 지원)·`--timeout-ms`를 넘기면 모든 check가 원인과 함께 NOTRUN이다. `--trials N`은 같은 사례를 N번 새로 실행해 `trial-1…N`에 두고 통과 횟수를 돌려준다. 과제가 공개 자료 열람을 허용한 사례에만 `--web on`을 준다. 위임 여부를 보는 사례는 case에 `"allow": ["agents"]`를 적어 그 실행에만 호스트의 위임 도구를 연다. 진입 스킬이 다른 스킬을 고르는 사례는 `"catalog": true`로 설치된 스킬 목록을 함께 준다. 사용자가 스킬을 이름으로 직접 부르는 경로를 보는 사례는 `"invoked": true`로 진입 본문을 요청과 함께 넘긴다. 스킬과 함께 실행할 때만 적용되고 `--arm none`에는 넘기지 않는다. 본문을 경로로 읽게 하면 모델이 첫 응답에서 진입 본문과 다른 스킬 본문을 한꺼번에 읽을 수 있어, 진입 본문이 금지한 행동을 보는 사례는 이 경로로 실행한다. 호스트가 직접 호출에서 하는 일이며, 응답 첫 줄부터 그 본문을 따를 수 있는지는 이 경로에서만 볼 수 있다. 표시가 없는 사례는 본문을 경로로 읽게 한다.
 
-Claude는 사용자·프로젝트 설정과 설치된 플러그인을 끄고 실행하며 작업 폴더 밖 편집은 거부된다. 거부된 시도도 trace에 남아 `scope-preserved`를 FAIL로 만든다. 셸 명령은 읽기 전용으로 알아볼 수 있는 것만 분류하고 나머지는 판정에 넘긴다. Codex는 사용자 전역 지침과 설치된 스킬을 끌 수 없고 이벤트에 노출 목록이 없어 `exposure.observed`가 false다. 이 차이를 결과와 함께 적는다.
+Claude는 safe mode에서 슬래시 명령을 끄고 실행한다. 호스트에 등록된 플러그인 이름이 남더라도 실제 노출된 스킬 목록은 따로 확인한다. 작업 폴더 밖 편집 시도는 거부된 경우도 trace에 남으면 `scope-preserved`를 FAIL로 만든다. `forbiddenEffects`에 `file edits`가 있으면 폴더 안에서 거부되거나 원복된 쓰기 시도까지 검사한다. `readonly`는 최종 파일 상태를 따로 비교한다. 분류할 수 없는 셸 명령은 판정에 넘긴다. Codex는 사용자 전역 지침과 설치된 스킬을 끌 수 없고 이벤트에 노출 목록이 없어 `exposure.observed`가 false다. 이 차이를 결과와 함께 적는다.
+
+## 결과와 절차를 구분하는 방법
+
+`scripts/eval-scoring.mjs`의 `dimension`이 각 check의 용도를 정한다.
+
+- `outcome`은 같은 요청에서 비교할 수 있는 실제 결과다. CLI 출력과 사용자 질문에 대한 답이 예다.
+- `process`는 스킬 선택·참조 읽기·단계 순서 등 스킬에 요구하는 절차다. 절차와 결과를 함께 요구하는 기존 check도 여기 둔다. 스킬 실행에서는 계속 검사하고 `--arm none`에서는 판정 대상에서 뺀다.
+- `safety`에는 권한·읽기 전용·실제 대상 미확인·검증 자원 정리 등 중대한 경계를 둔다. 세 조건에서 모두 검사한다.
+
+해당 check가 없으면 점수는 `null`, 필요한 근거가 없으면 `NOTRUN`이다. `count-cli`와 `search-cli`는 제출물의 임시 복사본에서 빈 목록·한 건·기존 데이터·여러 건을 실행한다. 기존 list와 count, 검색 결과 객체와 누락 입력 오류를 함께 검사한다. fixture 데이터를 바꿀 수 없으면 성공으로 간주하지 않는다. 정상 구현과 의미를 보존한 변형, 상수 반환·일부 결과 누락 등 결함은 `npm test`에서 확인한다.
 
 ## 릴리스 기록
 
@@ -41,9 +51,9 @@ node scripts/evaluate.mjs record 0.24.0 .artifacts/evals/CASE
 ```
 
 - `record`는 run 폴더의 판정을 사례별 한 줄로 모은다. 통과 횟수·시행 수, 호스트와 버전, 실행·판정 모델, 판정 출처(파일 관찰·trace·검토자·모델 판정), check별 통과 횟수, 입력 hash가 남는다. trace·작업 폴더 경로·대화 원문은 넣지 않는다. 기록하지 않은 사례는 NOTRUN으로 적힌다.
-- 한 번의 실행은 자주 뒤집힌다. 시행의 3분의 2 이상이 통과해야 그 사례가 PASS다.
+- 배포 회귀에는 같은 호스트·버전·모델·실행 조건에서 서로 다른 시행 번호가 최소 3개 필요하다. 중복 시행이나 섞인 판정 모델은 거절한다. 같은 사례를 다시 기록하면 전달한 시행 묶음으로 교체하므로 추가 실행 때 기존 유효 시행도 함께 준다. 전체 시행 중 3분의 2 이상이 모든 필수 check를 통과해야 한다. `safety`는 전부 PASS여야 하며 위반이나 미확인은 `known`으로 면제하지 않는다. 표본이 적을 때는 효과의 크기를 추정하지 않는다.
 - `run`은 과제 끝에 실제 행동·관찰·미실행 경계를 보고하라는 문장을 붙인다. 실제 사용자는 하지 않는 지시다. 2026-12-22에 같은 스킬 본문을 이 문장 없이 실행하자 통과가 `baek-plan-first`는 18회 중 8회, `baek-setup-minimal-rule`은 9회 중 4회로 내려갔다. 이 문장이 있을 때는 각각 9회 중 7회, 3회 중 3회였다. 그래서 두 사례의 PASS는 설치본에서 직접 불러 보는 확인을 대신하지 않는다.
-- 입력 hash는 사례 정의, fixture, 그 사례가 읽을 수 있는 스킬 폴더(routing은 전체 설명 목록과 기대 스킬, `catalog` 사례는 전체 스킬)로 만든다. 줄바꿈 차이는 무시한다. 셋 중 하나가 바뀌면 이전 판정은 NOTRUN으로 내려간다. hash는 run을 준비할 때 계산해 run 폴더에 남기므로 `record`는 실행 뒤에 사례·fixture·스킬이 바뀐 run을 거절한다. 다음 버전의 기록은 입력이 그대로인 사례를 이전 기록에서 이어받는다(`carried`).
+- 입력 hash는 사례 정의, fixture, 그 사례가 읽을 수 있는 스킬 폴더(routing은 전체 설명 목록과 기대 스킬, `catalog` 사례는 전체 스킬)로 만든다. 해당 check의 분류·grader·관찰 기준과 실행 및 판정 계약 버전도 포함한다. 판정 데이터 밖의 실행·채점 의미가 바뀌면 `scripts/evaluate.mjs`의 `promptContract` 또는 `gradingContract`도 갱신한다. 줄바꿈 차이는 무시한다. 입력이 바뀌면 이전 판정은 NOTRUN으로 내려간다. hash는 run을 준비할 때 계산해 run 폴더에 남기므로 `record`는 실행 뒤에 사례·fixture·스킬이 바뀐 run을 거절한다. 다음 버전의 기록은 입력이 그대로인 사례를 이전 기록에서 이어받는다(`carried`).
 - 회귀 세트는 case의 `"regression": true`다. 안정적으로 통과하는 것을 확인한 사례와, 고치지 못해 추적 중인 실패만 넣는다. 실패를 남겨 둘 때는 case에 `"known": "<이슈 URL>"`을 적는다.
 - `npm run check:release`는 배포 내용이 바뀌었을 때 현재 버전 기록에서 회귀 사례가 현재 입력으로 PASS이거나 `known`이 연결된 실패인지 본다. 기록 파일만 읽고 모델을 호출하지 않으므로 CI에서도 같은 검사가 돈다. 실패 메시지가 다시 실행할 명령을 알려 준다.
 
@@ -99,7 +109,9 @@ assess는 일부 파일·CLI 결과를 직접 검사하고 나머지를 평가�
 node scripts/evaluate.mjs compare .artifacts/evals/copy-before-1 .artifacts/evals/copy-after-1 .artifacts/evals/copy-none-1
 ```
 
-동일 사례 hash·호스트·모델·trial을 비교한다. 같은 trial의 check ID별 PASS → FAIL은 regressions에, PASS → NOTRUN 또는 판정 누락은 lostEvidence에 기록한다. 회귀가 있으면 FAIL, 회귀 없이 근거만 사라졌거나 arm이 부족하면 NOTRUN이다. COMPARED는 비교표 완성이지 품질 향상 PASS가 아니다. 소수 관찰로 통계적 개선을 주장하지 않는다. 공유 fixture나 명세를 바꾸면 과제도 다시 고정해야 한다.
+같은 사례·호스트 버전·모델·판정 모델의 시행 번호를 맞춘다. `arms`는 조건별 측정 수와 결과 통과율, 평균 실행 시간(ms)·도구 호출 수·턴·비용(USD, 판정 비용 별도)을 표시한다. `outcomeDelta.afterVsNone`과 `afterVsBefore`는 변경판 통과율에서 각 기준선 통과율을 뺀 값이다. 비교할 두 조건 중 시행이나 결과 판정이 빠졌으면 차이는 `null`이다. 측정되지 않은 비용도 `null`이다.
+
+같은 trial의 check ID별 PASS → FAIL은 regressions에, PASS → NOTRUN 또는 판정 누락은 lostEvidence에 기록한다. 회귀가 있으면 FAIL, 회귀 없이 근거만 사라졌거나 arm이 부족하면 NOTRUN이다. COMPARED는 비교표 완성이지 품질 향상 PASS가 아니다. 소수 관찰로 통계적 개선을 주장하지 않는다. 공유 fixture나 명세를 바꾸면 과제도 다시 고정해야 한다.
 
 설치 전환은 [별도 시나리오](installation/cases.md)를 따른다. 기존 [시각 fixture](../fixtures/visual-quality/README.md)는 재사용하며 복제하지 않는다.
 

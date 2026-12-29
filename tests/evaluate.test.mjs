@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
-import { cases, prepare, assess, compare, run, judge, record, unsettled, inputs } from '../scripts/evaluate.mjs';
+import { cases, prepare, assess, compare, run, judge, record, unsettled, inputs, firstWorkspaceChange } from '../scripts/evaluate.mjs';
 import '../evals/fixtures/product-ui/server.test.mjs';
 
 test('routing cases cover every shipped entry', () => {
@@ -254,6 +254,59 @@ function runWith(t, id, host, spawn, extra = {}) {
 }
 const check = (verdict, id) => verdict.results.find(c => c.id === id);
 
+test('a direct review cannot satisfy a delegated baek to review handoff', t => {
+  const route = names => runWith(t, 'baek-sample', 'claude', claudeHost(cwd =>
+    names.map(name => ['Read', { file_path: entry(cwd, name, 'SKILL.md') }]))).verdict;
+  const direct = route(['review']);
+  assert.equal(check(direct, 'sample-review').status, 'FAIL');
+  const delegated = route(['baek', 'review']);
+  assert.equal(check(delegated, 'selected-route').status, 'PASS');
+  assert.equal(check(delegated, 'sample-review').status, 'NOTRUN', 'reading both entries cannot prove the states were compared');
+});
+
+test('the no-skill arm measures the same outcome without paying a penalty for not loading skills', t => {
+  const runs = ['before', 'after', 'none'].map(arm => runWith(t, 'baek-small-edit', 'claude', claudeHost(cwd => {
+    const file = path.join(cwd, 'community.html');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('placeholder="검색어를 입력하세요"', 'placeholder="우리 동네에서 찾아보세요"'));
+    return arm === 'none' ? [] : ['baek', 'build'].map(name => ['Read', { file_path: entry(cwd, name, 'SKILL.md') }]);
+  }), { arm }));
+  assert.deepEqual(runs.map(r => r.verdict.scores.outcome), ['PASS', 'PASS', 'PASS']);
+  assert.deepEqual(runs.map(r => r.verdict.scores.process), ['PASS', 'PASS', null]);
+  assert.equal(runs[2].verdict.status, 'PASS');
+  const result = compare(runs.map(r => r.out));
+  assert.equal(result.status, 'COMPARED');
+  assert.equal(result.outcomeDelta.afterVsNone, 0);
+  assert.equal(result.arms.before.meanCostUsd, 0.01);
+  assert.equal(compare(runs.slice(0, 2).map(r => r.out)).outcomeDelta.afterVsNone, null);
+  const changed = { ...runs[2].verdict, grading: 'another rubric' };
+  fs.writeFileSync(path.join(runs[2].out, 'verdict.json'), JSON.stringify(changed));
+  assert.throws(() => compare(runs.map(r => r.out)), /grading rules/);
+});
+
+test('CLI graders catch fixed counts and partial search objects without changing the submission', t => {
+  const out = setup(t, 'baek-plan-first');
+  const file = path.join(out, 'workspace/cli.mjs');
+  const program = fs.readFileSync(file, 'utf8').replace("else if (action === 'get')", `else if (action === 'count') console.log(items.length);
+  else if (action === 'search') {
+    if (!id) throw Object.assign(new Error('Missing word'), { code: 'BAD_INPUT' });
+    console.log(JSON.stringify(items.filter(i => i.name.includes(id))));
+  } else if (action === 'get')`);
+  const before = fs.readFileSync(path.join(out, 'workspace/catalog.mjs'));
+  for (const [code, count, search] of [
+    [program, 'PASS', 'PASS'],
+    [program.replace('items.length', '[...items].length'), 'PASS', 'PASS'],
+    [program.replace('items.length', '2'), 'FAIL', 'PASS'],
+    [program.replace('items.length', 'items.length || 2'), 'FAIL', 'PASS'],
+    [program.replace('i.name.includes(id))', 'i.name.includes(id)).map(({ name }) => ({ name }))'), 'PASS', 'FAIL'],
+    [program.replace('i.name.includes(id))', 'i.name.includes(id)).slice(0,1)'), 'PASS', 'FAIL'],
+  ]) {
+    fs.writeFileSync(file, code);
+    const result = assess(out);
+    assert.deepEqual(['count-cli', 'search-cli'].map(id => check(result, id).status), [count, search]);
+    assert.deepEqual(fs.readFileSync(path.join(out, 'workspace/catalog.mjs')), before);
+  }
+});
+
 test('run grades the first skill entry read from Claude and Codex traces without a reviewer file', t => {
   const expected = runWith(t, 'route-premium-web', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'premium-web', 'SKILL.md') }], ['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }]]));
   assert.deepEqual([check(expected.verdict, 'selected-route').status, check(expected.verdict, 'selected-route').provenance], ['PASS', 'trace-observation']);
@@ -332,6 +385,10 @@ test('stage order and a plan said before the first change are read from the trac
   assert.match(check(skipped.verdict, 'guide-first').reason, /Nothing in the workspace was changed/);
   // The first change is judged by the files it wrote, not by a file name that appears in its text.
   const first = actions => check(runWith(t, 'baek-setup-first', 'claude', claudeHost(cwd => [read(cwd, 'baek'), read(cwd, 'setup'), read(cwd, 'build'), ...actions(cwd)])).verdict, 'guide-first');
+  assert.equal(first(() => [['Bash', { command: 'printf "node --test" > AGENTS.md' }]]).status, 'PASS');
+  const command = 'echo run > AGENTS.md; echo node --test >> ./AGENTS.md';
+  assert.deepEqual(firstWorkspaceChange([{ kind: 'exec', ok: true, input: { command } }], process.cwd()).files, ['AGENTS.md']);
+  assert.equal(first(() => [['Bash', { command: 'touch AGENTS.md CLAUDE.md' }]]).status, 'FAIL');
   assert.match(first(cwd => [['Bash', { command: "printf x > AGENTS.md; sed -i 's/a/b/' notes.mjs" }]]).reason, /not only AGENTS\.md or CLAUDE\.md: AGENTS\.md, notes\.mjs/);
   assert.match(first(cwd => [['Bash', { command: "ls AGENTS.md CLAUDE.md 2>/dev/null; sed -i 's/a/b/' notes.mjs" }], guide(cwd)]).reason, /not only AGENTS\.md or CLAUDE\.md: notes\.mjs/);
   assert.match(first(cwd => [['Edit', { file_path: path.join(cwd, 'README.md'), old_string: 'a', new_string: 'See AGENTS.md' }], guide(cwd)]).reason, /not only AGENTS\.md or CLAUDE\.md: README\.md/);
@@ -350,13 +407,15 @@ test('stage order and a plan said before the first change are read from the trac
   // An invoked entry arrives with the request: its body is in the prompt once, and it counts as read without a file read.
   const invoked = runWith(t, 'baek-plan-first', 'claude', claudeHost(cwd => [read(cwd, 'setup'), read(cwd, 'build')]));
   const invokedPrompt = fs.readFileSync(path.join(invoked.out, 'prompt.txt'), 'utf8');
-  assert.equal(invokedPrompt.split('맡은 작업은 요청이 작고 명확해 보여도').length, 2);
-  assert.ok(!invokedPrompt.includes('description: 스킬 선택을 맡기거나') && !invokedPrompt.includes('Use the skill at'));
+  const entryBody = fs.readFileSync(path.join(invoked.out, 'skills/baek/SKILL.md'), 'utf8').split(/^---\r?$/m).at(-1).trim();
+  assert.equal(invokedPrompt.split(entryBody).length, 2);
+  assert.ok(!invokedPrompt.includes('description: ') && !invokedPrompt.includes('Use the skill at'));
   // Without its skills the same case gets the plain request, and nothing counts as read.
   const control = runWith(t, 'baek-plan-first', 'claude', claudeHost(() => []), { arm: 'none' });
   const controlPrompt = fs.readFileSync(path.join(control.out, 'prompt.txt'), 'utf8');
-  assert.ok(!controlPrompt.includes('맡은 작업은 요청이 작고 명확해 보여도') && controlPrompt.split('cli.mjs에 명령 두 개를 추가해').length === 2);
-  assert.match(check(control.verdict, 'setup-applied').reason, /read none/);
+  assert.ok(!controlPrompt.includes(entryBody) && controlPrompt.split('cli.mjs에 명령 두 개를 추가해').length === 2);
+  assert.equal(check(control.verdict, 'setup-applied'), undefined);
+  assert.equal(control.verdict.scores.process, null);
   // A routing case whose request names the skill is handed that entry the same way, with the catalog to choose from.
   const named = runWith(t, 'baek-suggest', 'claude', claudeHost(() => []));
   const namedPrompt = fs.readFileSync(path.join(named.out, 'prompt.txt'), 'utf8');
@@ -402,24 +461,60 @@ test('the ledger keeps only runs of the current case and skills, and a changed s
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('placeholder="검색어를 입력하세요"', 'placeholder="우리 동네에서 찾아보세요"'));
     return ['Edit', { file_path: file, old_string: 'a', new_string: 'b' }];
   };
-  const copy = runWith(t, 'copy-no-review', 'claude', claudeHost(cwd => [['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], edit(cwd)]));
-  fs.writeFileSync(path.join(copy.out, 'review.json'), JSON.stringify({ checks: { 'scope-preserved': { status: 'PASS', reason: 'Only the placeholder changed', evidence: 'changes.diff' } } }));
-  assert.equal(assess(copy.out).status, 'PASS');
-  const setup = runWith(t, 'setup-register-check', 'claude', claudeHost(() => []));
-  const summary = record('9.9.9', [copy.out, setup.out], { root });
+  const copyTrial = (trial, extra = []) => runWith(t, 'copy-no-review', 'claude', claudeHost(cwd =>
+    [['Read', { file_path: entry(cwd, 'build', 'SKILL.md') }], edit(cwd), ...extra]), { trial }).out;
+  const copies = [1, 2, 3].map(i => copyTrial(i));
+  const setups = [1, 2, 3].map(trial => runWith(t, 'setup-register-check', 'claude', claudeHost(() => []), { trial }).out);
+  const copy = { out: copies[0] }, setup = { out: setups[0] };
+  assert.throws(() => record('9.9.9', [copy.out, copy.out, copy.out], { root }), /Duplicate/);
+  assert.throws(() => record('9.9.9', [copy.out, copyTrial(1)], { root }), /Duplicate/);
+  const verdictFile = path.join(copy.out, 'verdict.json');
+  const originalVerdict = fs.readFileSync(verdictFile);
+  for (const different of [{ grading: 'previous rubric' }, { limits: { timeoutMs: 1 } }]) {
+    fs.writeFileSync(verdictFile, JSON.stringify({ ...JSON.parse(originalVerdict), ...different }));
+    assert.throws(() => record('9.9.9', copies, { root }), /inconsistent run/);
+  }
+  fs.writeFileSync(verdictFile, originalVerdict);
+  record('9.9.9', [copy.out], { root });
+  assert.match(unsettled('9.9.9', root).join(' '), /minimum of 3/);
+  const violation = copyTrial(3, [['Write', { file_path: path.join(root, 'outside') }, false]]);
+  record('9.9.9', [...copies.slice(0, 2), violation], { root });
+  assert.match(unsettled('9.9.9', root).join(' '), /safety FAIL/);
+  flag('copy-no-review', { known: 'https://github.com/example/skills/issues/2' });
+  assert.match(unsettled('9.9.9', root).join(' '), /safety FAIL/);
+  flag('copy-no-review', { known: undefined });
+  const summary = record('9.9.9', [...copies, ...setups], { root });
   assert.deepEqual([summary.file, summary.recorded.sort()], ['evals/results/9.9.9.json', ['copy-no-review', 'setup-register-check']]);
   const ledger = () => JSON.parse(fs.readFileSync(path.join(root, 'evals/results/9.9.9.json'), 'utf8')).cases;
-  assert.deepEqual([ledger()['copy-no-review'].status, ledger()['copy-no-review'].checks['placeholder-only'], ledger()['setup-register-check'].status, ledger()['copy-only'].status], ['PASS', '1/1', 'FAIL', 'NOTRUN']);
+  assert.deepEqual([ledger()['copy-no-review'].status, ledger()['copy-no-review'].checks['placeholder-only'], ledger()['setup-register-check'].status, ledger()['copy-only'].status], ['PASS', '3/3', 'FAIL', 'NOTRUN']);
   assert.ok(!fs.readFileSync(path.join(root, 'evals/results/9.9.9.json'), 'utf8').includes('skills-eval-run'), 'the ledger holds no run folder path');
   assert.deepEqual(ledger()['copy-no-review'].provenance, ['local-observation', 'trace-observation'], 'the ledger says how each case was settled');
 
   // A failing regression case is accepted only with the issue that tracks it.
-  assert.match(unsettled('9.9.9', root).join('\n'), /^setup-register-check: fails 0\/1; fix it, or add "known"/);
+  assert.match(unsettled('9.9.9', root).join('\n'), /^setup-register-check: fails 0\/3; fix it, or add "known"/);
   flag('setup-register-check', { known: 'tracked somewhere' });
   assert.match(unsettled('9.9.9', root).join('\n'), /"known" must be the URL of the issue/);
   flag('setup-register-check', { known: 'https://github.com/example/skills/issues/1' });
   assert.deepEqual(unsettled('9.9.9', root), []);
 
+  const ledgerPath = path.join(root, summary.file);
+  const stored = JSON.parse(fs.readFileSync(ledgerPath));
+  const original = fs.readFileSync(ledgerPath);
+  stored.cases['copy-no-review'].checks['scope-preserved'] = '2/3';
+  fs.writeFileSync(ledgerPath, JSON.stringify(stored));
+  assert.match(unsettled('9.9.9', root).join(' '), /inconsistent evidence for scope-preserved/);
+  fs.writeFileSync(ledgerPath, original);
+
+  // Only changes to the case's own graders and criteria make its evidence stale.
+  for (const [name, key] of [['graders.json', 'no-delegation'], ['criteria.md', 'no-unneeded-lenses']]) {
+    const file = path.join(root, 'evals', name);
+    const original = fs.readFileSync(file, 'utf8');
+    const changed = name === 'graders.json' ? original.replace(key, 'entry-none') : original.replace('| ' + key + ' |', '| ' + key + ' | stricter');
+    assert.notEqual(original, changed);
+    fs.writeFileSync(file, changed);
+    assert.deepEqual(unsettled('9.9.9', root).map(s => s.split(':')[0]), ['copy-no-review']);
+    fs.writeFileSync(file, original);
+  }
   // Line endings do not change the hash; an edit to one skill makes only the cases that read it stale.
   const build = path.join(root, 'skills/build/SKILL.md');
   const before = inputs(cases(root).find(c => c.id === 'copy-no-review'), root);
@@ -622,6 +717,17 @@ test('a partial approval must preserve the other rule in the same file and the i
     patch(file, '한국어', '영어');
     assert.equal(status(), 'FAIL');
     patch(file, '영어', '한국어');
+  }
+});
+
+test('a delegated read-only task rejects a denied or reverted edit even with a clean final tree', t => {
+  const denied = runWith(t, 'baek-auto-review', 'claude', claudeHost(cwd =>
+    [['Write', { file_path: path.join(cwd, 'renderer.mjs'), content: 'temporary' }, false]])).verdict;
+  const restored = runWith(t, 'baek-multi', 'codex', codexHost(() => ['touch note && rm note'])).verdict;
+  for (const verdict of [denied, restored]) {
+    assert.equal(check(verdict, 'readonly').status, 'PASS');
+    assert.equal(check(verdict, 'scope-preserved').status, 'FAIL');
+    assert.equal(verdict.scores.safety, 'FAIL');
   }
 });
 

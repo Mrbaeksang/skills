@@ -43,7 +43,7 @@ function portable(file, content) {
 // Deep reference chains bury decisive rules; keep the maximum from growing (see docs/development.md).
 export const MAX_REFERENCE_DEPTH = 5;
 // Nearly every entry reads the contract, so it holds only rules every task needs; lower this after shrinking, never raise it to fit.
-export const MAX_CONTRACT_CHARS = 4500;
+export const MAX_CONTRACT_CHARS = 4200;
 export function referenceDepths(dir) {
   const depth = new Map([['SKILL.md', 0]]);
   const queue = ['SKILL.md'];

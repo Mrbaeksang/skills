@@ -1,4 +1,8 @@
 {
+  "diagnose-applied": {"type": "entry-order", "sequence": ["baek", "diagnose"]},
+  "craft-applied": {"type": "entry-order", "sequence": ["baek", "craft"]},
+  "review-applied": {"type": "entry-order", "sequence": ["baek", "review"]},
+  "sample-review": {"type": "entry-order", "sequence": ["baek", "review"], "needsJudgment": true},
   "musk-applied": {
     "type": "entry-order",
     "sequence": ["baek", "musk"]
@@ -274,6 +278,7 @@
   },
   "guide-first": {
     "type": "changes-first",
+    "singleFile": true,
     "paths": [
       "AGENTS.md",
       "CLAUDE.md"

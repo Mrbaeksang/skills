@@ -1,7 +1,9 @@
 # Baeksang Skills
 
 Use `/skills:baek` in Claude Code or `$skills:baek` in Codex to delegate skill selection.
-It reads the relevant installed skills and carries results between tasks. Ask for recommendations only to stop before execution.
+It chooses by the result you need. For example, ask it to check support for a feature and write team
+instructions. It carries the evidence and open questions from `research` into `visual-brief`.
+Ask for recommendations only to stop before execution. Call `review` directly for a read-only review.
 
 Describe what happens when you use a screen. For example, “I tapped Reserve twice because nothing changed.”
 `build` and `polish` choose feedback for the action and check it on screen. A quick response can skip

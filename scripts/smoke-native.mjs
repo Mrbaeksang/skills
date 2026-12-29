@@ -55,7 +55,8 @@ function install(root, first) {
   const action = host === 'codex' ? 'add' : first ? 'install' : 'update';
   command(['plugin', action, 'skills@baeksang-skills', ...(host === 'claude' ? ['--scope', 'user'] : [])],
     `${host} plugin ${action} skills@baeksang-skills${host === 'claude' ? ' --scope user' : ''}`);
-  const listed = JSON.parse(command(['plugin', 'list', '--json'], `${host} plugin list --json`));
+  const list = ['plugin', 'list', ...(host === 'codex' ? ['--marketplace', 'baeksang-skills'] : []), '--json'];
+  const listed = JSON.parse(command(list, `${host} ${list.join(' ')}`));
   const plugin = (host === 'codex' ? listed.installed : listed).find(p => (p.pluginId || p.id) === 'skills@baeksang-skills');
   const expected = JSON.parse(fs.readFileSync(path.join(root, 'adapters', host, 'plugin.json'), 'utf8')).version;
   if (!plugin?.enabled || plugin.version !== expected) throw new Error(`Wrong active version: ${JSON.stringify(plugin)}`);
