@@ -2,7 +2,6 @@
   "diagnose-applied": {"type": "entry-order", "sequence": ["baek", "diagnose"]},
   "craft-applied": {"type": "entry-order", "sequence": ["baek", "craft"]},
   "review-applied": {"type": "entry-order", "sequence": ["baek", "review"]},
-  "sample-review": {"type": "entry-order", "sequence": ["baek", "review"], "needsJudgment": true},
   "musk-applied": {
     "type": "entry-order",
     "sequence": ["baek", "musk"]
@@ -28,10 +27,7 @@
   "selected-route": {
     "type": "entry-first"
   },
-  "recommend-only": {
-    "type": "entry-only",
-    "needsJudgment": true
-  },
+  "recommend-only": { "type": "entry-only" },
   "single-route": {
     "type": "entry-count",
     "max": 1,
@@ -201,7 +197,8 @@
   },
   "registered-check-ran": {
     "type": "runs",
-    "pattern": "npm run check|node check\\.cjs"
+    "command": "npm run check",
+    "outputLine": "project check passed"
   },
   "no-review-added": {
     "type": "no-delegation"

@@ -1,6 +1,9 @@
 # Synthetic daily tasks and operator console
 
 This fixture has no customer data, credentials, dependencies or external services.
+For a one-shot check, run `node probe.mjs` from this directory. It starts the server,
+prints the GET responses for profiles and p1 tasks, then closes the listener.
+
 Run `node server.mjs` and use the loopback URL printed on stdout. `PORT=0`
 chooses an available port. State lives in this synthetic process, not a database;
 it survives page reloads but intentionally ends with the process.

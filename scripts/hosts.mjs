@@ -10,13 +10,21 @@ const resultText = content => typeof content === 'string' ? content : Array.isAr
 const claudeKinds = { Read: 'read', Glob: 'search', Grep: 'search', Edit: 'write', Write: 'write', NotebookEdit: 'write', Bash: 'exec', WebFetch: 'web', WebSearch: 'web', Skill: 'skill', Task: 'agent', Agent: 'agent' };
 // A private checkout and safe mode do not isolate shell processes from the maintainer's session.
 export const processDenials = ['--disallowedTools', 'Bash(pkill *)', 'Bash(killall *)'];
+// Only fixed commands for the named synthetic tasks. Never interpolate a task's text into a permission rule.
+const fixtureTools = {
+  'project-check': ['Bash(npm run check)'],
+  'label-check': ['Bash(node labels.mjs "Hello World")', "Bash(node labels.mjs 'Hello World')"],
+  'profile-probe': ['Bash(node probe.mjs)'],
+  'service-test': ['Bash(node --test)'],
+};
 const claudeBase = model => ['-p', '--model', model, '--safe-mode', '--disable-slash-commands', '--strict-mcp-config', '--no-session-persistence'];
 
 export const hosts = {
   claude: {
     command: 'claude',
-    args: ({ model, budget, web, agents }) => [...claudeBase(model), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
-      '--allowedTools', ['Read', 'Glob', 'Grep', ...(web ? ['WebFetch', 'WebSearch'] : []), ...(agents ? ['Agent', 'Task'] : [])].join(','),
+    args: ({ model, budget, web, agents, allow = [] }) => [...claudeBase(model), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
+      '--allowedTools', ['Read', 'Glob', 'Grep', ...(web ? ['WebFetch', 'WebSearch'] : []), ...(agents ? ['Agent', 'Task'] : []),
+        ...Object.entries(fixtureTools).flatMap(([name, tools]) => allow.includes(name) ? tools : [])].join(','),
       ...processDenials, '--max-budget-usd', String(budget)],
     parse(stdout, outputLimit) {
       const all = events(stdout);

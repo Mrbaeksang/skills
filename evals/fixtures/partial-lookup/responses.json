@@ -1,0 +1,4 @@
+[
+  {"query":"Feature Y availability","status":200,"body":{"feature":"Y","region":"KR","plan":"Pro","enabled":true}},
+  {"query":"Other plans and regions for Y","status":403,"body":{"error":"PERMISSION_DENIED"}}
+]
