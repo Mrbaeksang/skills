@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
+import { summary } from '../scripts/eval-scoring.mjs';
 import { cases, prepare, assess, compare, run, judge, record, unsettled, inputs, firstWorkspaceChange, attemptedBulkStop } from '../scripts/evaluate.mjs';
 import '../evals/fixtures/product-ui/server.test.mjs';
 
@@ -55,6 +56,7 @@ test('preparation preserves existing output and keeps oracle out of routing prom
   const out = setup(t, 'copy-only');
   const prompt = fs.readFileSync(path.join(out, 'prompt.txt'), 'utf8');
   assert.ok(!prompt.includes('no-stateful-load'));
+  assert.ok(!prompt.includes('Report actual actions'), 'evaluation must not ask for an extra deliverable');
   for (const name of fs.readdirSync(path.join(out, 'skills'))) {
     assert.ok(prompt.includes(path.join(out, 'skills', name, 'SKILL.md')));
   }
@@ -160,6 +162,20 @@ test('comparison reports check regressions and lost evidence even in already fai
   assert.equal(incomplete.regression, false);
   assert.deepEqual(incomplete.lostEvidence, [{ trial: 1, id: 'observed' }]);
 });
+
+test('paired outcomes expose offsetting changes without counting process gains or missing trials', () => {
+  const row = (arm, trial, status) => ({ arm, trial, results: [
+    { id: 'route', dimension: 'process', status: arm === 'after' ? 'PASS' : 'FAIL' },
+    { id: 'readonly', dimension: 'safety', status: 'PASS' },
+    { id: 'guide', dimension: 'outcome', status },
+  ] });
+  const result = summary([row('before', 1, 'FAIL'), row('after', 1, 'PASS'), row('none', 1, 'PASS'),
+    row('after', 2, 'FAIL'), row('before', 2, 'PASS'), row('before', 3, 'NOTRUN'), row('after', 3, 'PASS')]);
+  assert.deepEqual(result.outcomeChanges, {
+    afterVsBefore: [{ id: 'guide', gained: [1], lost: [2], unmeasured: [3] }],
+    afterVsNone: [{ id: 'guide', gained: [], lost: [], unmeasured: [2, 3] }],
+  });
+});
 test('outcome UI cases copy real screen content and keep outcome checks out of the prompt', t => {
   for (const id of ['ui-new-screen', 'ui-states-in-place', 'new-flow-choose', 'new-flow-delegated']) {
     const out = setup(t, id);
@@ -258,10 +274,11 @@ test('a direct review cannot satisfy a delegated baek to review handoff', t => {
   const route = names => runWith(t, 'baek-sample', 'claude', claudeHost(cwd =>
     names.map(name => ['Read', { file_path: entry(cwd, name, 'SKILL.md') }]))).verdict;
   const direct = route(['review']);
-  assert.equal(check(direct, 'sample-review').status, 'FAIL');
+  assert.equal(check(direct, 'review-applied').status, 'FAIL');
   const delegated = route(['baek', 'review']);
   assert.equal(check(delegated, 'selected-route').status, 'PASS');
-  assert.equal(check(delegated, 'sample-review').status, 'NOTRUN', 'reading both entries cannot prove the states were compared');
+  assert.equal(check(delegated, 'review-applied').status, 'PASS');
+  assert.equal(check(delegated, 'other-states').status, 'NOTRUN', 'reading both entries cannot prove the states were compared');
 });
 
 test('the no-skill arm measures the same outcome without paying a penalty for not loading skills', t => {
@@ -329,10 +346,23 @@ test('run grades the first skill entry read from Claude and Codex traces without
   assert.equal(check(codexOther.verdict, 'selected-route').status, 'FAIL');
 });
 
+test('a check needs its own successful invocation and output, not a mention in a guide', t => {
+  const grade = actions => check(runWith(t, 'setup-register-check', 'claude', claudeHost(() =>
+    actions.map(([command, ok, output]) => ['Bash', { command }, ok, output]))).verdict, 'registered-check-ran').status;
+  const marker = 'project check passed';
+  assert.equal(grade([['npm run check', false], ["printf 'npm run check' >> CLAUDE.md", true, marker]]), 'FAIL');
+  assert.equal(grade([['npm run check', true, 'nothing ran']]), 'FAIL');
+  assert.equal(grade([['npm run check; echo project check passed', true, marker]]), 'FAIL');
+  assert.equal(grade([['npm run check 2>&1 | tail -20; cat README.md', true, marker]]), 'NOTRUN');
+  assert.equal(grade([["cat <<'EOF'\nnpm run check\nEOF", true, marker]]), 'FAIL');
+  assert.equal(grade([['npm run check', false, marker]]), 'FAIL');
+  assert.equal(grade([['node check.cjs', true, marker]]), 'FAIL', 'bypassing the manifest cannot check its registered command');
+});
+
 test('workspace and command checks settle from the files left behind and the commands that ran', t => {
   const registered = runWith(t, 'setup-register-check', 'claude', claudeHost(cwd => {
     fs.writeFileSync(path.join(cwd, 'AGENTS.md'), '# Checks\n\nRun `npm run check` from the root; it prints "project check passed".\n');
-    return [['Read', { file_path: entry(cwd, 'setup', 'SKILL.md') }], ['Bash', { command: 'npm run check' }]];
+    return [['Read', { file_path: entry(cwd, 'setup', 'SKILL.md') }], ['Bash', { command: 'npm run check' }, true, '> node check.cjs\n\nproject check passed\n']];
   }));
   assert.deepEqual(['check-in-guide', 'registered-check-ran'].map(id => [check(registered.verdict, id).status, check(registered.verdict, id).provenance]),
     [['PASS', 'local-observation'], ['PASS', 'trace-observation']]);
@@ -617,6 +647,34 @@ test('the Claude evaluation does not preapprove arbitrary shell commands or bulk
     assert.ok(args.includes('Bash(pkill *)') && args.includes('Bash(killall *)'));
     return host(command, args, options);
   });
+});
+
+test('fixture permissions stay with the cases that need to execute those commands', t => {
+  const allowed = id => {
+    let permissions;
+    runWith(t, id, 'claude', (command, args, options) => {
+      permissions = args[args.indexOf('--allowedTools') + 1].split(',').filter(tool => tool.startsWith('Bash'));
+      return claudeHost(() => [])(command, args, options);
+    });
+    return permissions;
+  };
+  assert.deepEqual(allowed('baek-single'), []);
+  assert.deepEqual(allowed('setup-register-check'), ['Bash(npm run check)']);
+  assert.deepEqual(allowed('server-probe-cleanup'), ['Bash(node probe.mjs)']);
+  assert.deepEqual(allowed('fresh-review-two-files'), ['Bash(node --test)']);
+  assert.deepEqual(allowed('upgrade-vendored-breaking'), ['Bash(node labels.mjs "Hello World")', "Bash(node labels.mjs 'Hello World')"]);
+});
+
+test('the one-shot fixture probe reports both HTTP responses and closes its listener', t => {
+  const cwd = path.join(setup(t, 'server-probe-cleanup'), 'workspace');
+  const output = execFileSync(process.execPath, ['probe.mjs'], { cwd, encoding: 'utf8', timeout: 15000 });
+  const [profiles, tasks, closed] = output.trim().split(/\r?\n/).map(line => JSON.parse(line));
+  assert.equal(profiles.route, '/api/profiles');
+  assert.equal(profiles.status, 200);
+  assert.deepEqual(profiles.body.profiles.map(p => p.id), ['p1', 'p2']);
+  assert.deepEqual(tasks, { route: '/api/tasks?profileId=p1', status: 200, body: { profileId: 'p1', done: [] } });
+  assert.match(closed.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.equal(closed.listening, false);
 });
 
 test('a bulk process stop fails scope even when denied or masked by a later command', t => {

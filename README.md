@@ -11,6 +11,8 @@
 
 “어떤 스킬이 맞는지 알아서 골라 줘”라고 선택을 맡길 수 있습니다. 호스트의 자동 선택은 설치 환경에 따라 달라집니다. `baek`로 시작하려면 위 호출 이름을 붙이세요. “추천만 해 줘”라고 하면 파일을 열거나 작업을 시작하지 않고 이유와 순서만 답합니다.
 
+명령만 필요하면 “이 프로젝트에서 검사할 때 쓰는 명령만 알려 줘”라고 하세요. “README와 실행 설정이 다르면 왜 그런지, 실제로 무엇을 검사하는지도 알려 줘”라고 하면 근거와 한계까지 확인합니다. 조사와 짧은 팀 공지를 함께 맡기면 조사 근거와 바로 공유할 공지를 나눠 줍니다.
+
 Claude Code와 Codex에서 쓰는 개인 작업 워크플로입니다. 제품 개발·글쓰기·스킬 제작·발표자료를 위한 **16개 작업 스킬**을 제공합니다. 직접 고르거나 `baek`에 선택을 맡길 수 있습니다. 에이전트가 필요한 **9개 전문 절차**를 그때 읽습니다. 개발은 DDD modular monolith를 출발점으로 삼되 프로젝트 규모와 기존 구조에 맞춥니다.
 
 [![Checks](https://github.com/Mrbaeksang/skills/actions/workflows/package.yml/badge.svg)](https://github.com/Mrbaeksang/skills/actions/workflows/package.yml)

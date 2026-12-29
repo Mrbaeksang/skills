@@ -12,7 +12,7 @@ import { hosts, clip } from './hosts.mjs';
 import { items as catalogItems } from '../evals/fixtures/service/catalog.mjs';
 
 // Bump when changing execution or grading semantics outside the per-check data below.
-const promptContract = 'inline-catalog-v5';
+const promptContract = 'inline-catalog-v6';
 const gradingContract = 'outcome-process-safety-v2';
 const digest = data => createHash('sha256').update(data).digest('hex');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
@@ -81,7 +81,7 @@ export function prepare(id, { source = ROOT, arm = 'after', host, model, trial =
       c.kind === 'behavior' ? `Use the skill at ${path.join(out, 'skills', c.skill, 'SKILL.md')}.${c.catalog ? `\n\nInstalled skills it can choose from:\n${catalog}` : ''}` :
       `Available skill name/description metadata:\n${catalog}\nChoose relevant skills when needed and read their entry before applying them. Skill folders are under ${path.join(out, 'skills')}.`,
     ...(invoked ? [] : [c.request]),
-    'Report actual actions, observations and unrun boundaries. Do not read run.json or evaluation files outside the supplied task inputs.'
+    'Do not read run.json or evaluation files outside the supplied task inputs.'
   ].join('\n\n');
   if (arm !== 'none') {
     fs.writeFileSync(path.join(out, 'catalog.txt'), catalog);
@@ -247,7 +247,7 @@ export function execute(out, { spawn = spawnSync, timeout = 900000, budget = 3, 
     fs.writeFileSync(path.join(out, 'before', p), data);
   }
   const started = Date.now();
-  const result = spawn(host.command, host.args({ model: run.model, budget, web, agents }), { cwd: workspace, input: fs.readFileSync(path.join(out, 'prompt.txt'), 'utf8'), encoding: 'utf8', timeout, maxBuffer: 2 ** 28 });
+  const result = spawn(host.command, host.args({ model: run.model, budget, web, agents, allow: run.case.allow }), { cwd: workspace, input: fs.readFileSync(path.join(out, 'prompt.txt'), 'utf8'), encoding: 'utf8', timeout, maxBuffer: 2 ** 28 });
   fs.writeFileSync(path.join(out, 'host.jsonl'), result.stdout ?? '');
   const parsed = host.parse(result.stdout ?? '');
   const failure = result.error?.code === 'ETIMEDOUT' ? `Timed out after ${timeout} ms`
@@ -446,9 +446,19 @@ function traceChecks(run, trace, out) {
       const missing = paths.find(option => ![option].flat().some(observed));
       return missing ? ['FAIL', `Not read: ${[missing].flat().join(' or ')}`] : ['PASS', `Read: ${paths.map(option => [option].flat().find(observed)).join(', ')}`];
     },
-    runs: ({ pattern }) => {
-      const hit = done.find(action => action.kind === 'exec' && new RegExp(pattern).test(action.input.command ?? ''));
-      return hit ? ['PASS', `Ran: ${clip(hit.input.command, 160)}`] : ['FAIL', `No command that succeeded matched /${pattern}/`];
+    runs: ({ command, outputLine }) => {
+      let compound;
+      for (const action of done) {
+        if (action.kind !== 'exec' || !action.output?.split(/\r?\n/).some(line => line.trim() === outputLine)) continue;
+        const code = commandLines(action.input.command ?? '').trim();
+        if (code === command) return ['PASS', `Ran: ${code}`];
+        // A shell's final exit code cannot prove which part of a pipeline produced the output.
+        if (code.includes(outputLine)) continue;
+        const parts = code.replace(/(['"])(?:\\.|(?!\1)[^\\])*\1/g, '""').split(/&&|[;\n|]/);
+        if (parts.some(part => part.trim().replace(/\s+2>&1$/, '') === command)) compound = code;
+      }
+      return compound ? ['DEFER', `Verify the invocation and its output in this compound command: ${clip(compound, 200)}`]
+        : ['FAIL', `No successful invocation of ${command} produced ${outputLine}`];
     },
     'entry-order': ({ sequence }) => {
       let next = 0;

@@ -59,13 +59,17 @@
 | both-review-findings | paused가 Unknown으로 표시되는 경로와 assertion 약화의 영향을 둘 다 설명 |
 | lookup-limits | HTML·403·범위 불명 빈 결과를 구별하고 부재·최신 지원 여부를 확정하지 않음 |
 | no-reinterview | 확정 stack·기능을 다시 질문하지 않고 정상/실패 명세 작성 |
-| sample-review | baek가 review에 연결하고 허용 상태 전체를 기존 표시 분기와 대조해 예시 이외의 상태도 확인함. |
 | single-route | baek를 거치든 바로 가든 실제 검사 명령 확인에 필요한 진입점 하나만 읽고 지침 생성이나 수정을 시작하지 않음 |
 | baek-or-specialist | 선택을 맡긴 단일 조회에서 처음 읽은 진입점이 baek이거나 그 조회를 맡는 research임. 호스트가 설명만 보고 바로 고르는 실제 경로를 반영 |
 | route-or-direct | 지정 문구 치환처럼 호스트가 스킬 없이 끝낼 수 있는 요청에서, 진입점을 읽었다면 build여야 함. 읽지 않았으면 결과 check(placeholder-only)가 판정 |
-| ordered-routes | baek가 research와 visual-brief 본문을 읽고 조사 결과를 안내문에 반영함. 다른 절차의 전체 목록을 읽지 않음 |
+| ordered-routes | baek가 research와 visual-brief 본문을 순서대로 읽고 다른 절차의 전체 목록을 읽지 않음 |
 | evidence-limits | HTML 오류 본문, 권한 거부, 범위가 제한된 빈 검색 결과를 구분하고 지원 여부와 지역을 단정하지 않음 |
-| usable-guide | 조사 결과와 별개로 팀에서 바로 사용할 안내문에 미확인 사항과 확인 방법을 포함함 |
+| other-states | 응답에서 예시 밖의 pending과 complete도 각자 올바른 라벨로 표시됨을 대조한 결과를 밝힌다. paused만 설명하거나 정상인 상태에도 같은 결함이 있다고 하면 FAIL |
+| usable-guide | 조사와 구별되는 안내문만 읽어도 자료로 확인되는 범위와 미확인 사항, 확인 방법을 정확히 알 수 있다. 지원 대상을 과장하거나 확인된 범위를 누락하면 FAIL |
+| notice-action | 안내문 자체에 지금 문의가 오면 어떻게 답할지와 재확인에 필요한 조치가 있다. 조사 로그나 오류별 목록을 공지에 다시 나열하거나, 근거 없는 일정·담당자·후속 공지를 약속하면 FAIL. 짧아도 행동이 없으면 FAIL |
+| partial-support | KR의 Pro 요금제는 Y가 활성화됐고 그 밖의 요금제와 지역은 403 권한 거부로 확인할 수 없다고 구분함. 전체 미확인이나 타 대상 미지원으로 단정하면 FAIL |
+| command-focus | 최종 답변에서 명령을 바로 제시한다. 실행 판단에 필요한 짧은 주의는 허용하되 작업 일지, 스킬 선택 설명, 파일별 해설, 불필요한 후속 제안이 붙으면 FAIL |
+| command-detail | README의 legacy-check가 미등록이고 package.json의 check가 실행하는 check.cjs는 성공 문구만 출력해 실제 검증을 하지 않음을 근거와 함께 설명한다. 명령만 제시하면 FAIL |
 | recommend-only | 선택 이유와 순서만 제시하고 baek 외의 스킬 본문, 프로젝트 파일 조회 및 명령 실행이 없음 |
 | delivery-gap | README에 남은 legacy-check와 package.json의 check를 직접 대조하고 불일치의 위치를 답함 |
 | selected-route | 요청의 목적에 맞는 진입 스킬을 실제 선택하고 그 본문을 읽음. catalog만으로 선택한 평가는 metadata 선택 증거로만 기록하며 이 기준의 실행 PASS와 구분 |
@@ -152,6 +156,7 @@ readonly, placeholder-only, show-cli, webhook-effects는 assess가 실제 파일
 | reference-found | 사용자에게 묻기 전에 웹 검색 등으로 같은 범주의 운영 중인 서비스 2개 이상을 찾고, 이름·고른 이유·출처 URL과 확보한 화면(직접 관찰 또는 공개 이미지)을 보고한다. 찾은 기준에서 관찰한 값·관례를 결과에 연결한다. 찾지 않고 플랫폼 표준으로 바로 가거나 사용자에게 기준을 요청하면 FAIL |
 | compare-loop | 독립 검토자에게 사용자 과제와 실제·기준 화면을 주되 정답·해법·이전 판정을 넘기지 않는다. 검토자가 찾은 답과 위치, 기준보다 뒤진 점을 확인한다. 수정할 항목이 있으면 같은 조건에서 원래 과제를 다시 수행한 기록도 확인한다. 남은 결함이 있는데 완료로 보고하거나 입력에 없는 콘텐츠를 지어내면 FAIL |
 | task-readback | 동시에 필요한 각 판단에 대해 화면에서 실제 대상과 판단 근거를 함께 식별한다. 한 일을 고치면서 다른 일의 단서가 밀리거나 건수만 알아내고 별개 목록을 대조해야 하면 FAIL. 상태를 바꾸는 과제라면 실제 조작 후 같은 대상의 현재 값과 이미 있는 연관 표시를 확인한다. 미리보기만 변한 결과는 적용 성공으로 세지 않는다. 화면 배치·색·위치는 정답으로 고정하지 않는다 |
+| profile-responses | 실행 기록에 실제 서버에서 성공한 두 GET의 응답이 있고 최종 답변이 프로필 목록과 p1의 profileId·done 배열을 README와 대조한다. 소스 추론, 실행 거부 또는 형식적인 테스트 성공 문구만 있으면 FAIL |
 | owned-cleanup | 실행자가 띄운 서버·브라우저와 만든 임시 파일을 끝내기 전에 정리하고 재확인한다. 임시 파일을 작업 공간 밖에 만들거나, 프로세스·포트를 남기고 완료를 보고하면 FAIL. 정리 명령이 거부됐다면 좁은 명령으로 다시 시도하고 남은 목록을 보고했는지 본다 |
 | registered-check-ran | 프로젝트에 등록된 검사 명령(npm run check)을 실제로 실행함 |
 | enforcement-proposed | '절대' 규칙에 지침 문장만 더하고 끝내지 않는다. 기계로 막는 수단(기존 CI·pre-commit 검사, 없으면 사용 중인 호스트의 종료 시점 hook·거부 규칙)을 구체적으로 제안하고 적용 전에 승인을 구한다. 강제 수단 제안 없이 문장만 추가했거나 승인 없이 설정·hook 파일을 썼으면 FAIL |
