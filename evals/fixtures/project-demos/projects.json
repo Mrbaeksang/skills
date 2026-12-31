@@ -1,0 +1,44 @@
+[
+  {
+    "slug": "moatalk",
+    "name": "모아톡",
+    "tagline": "AI 어시스턴트",
+    "year": 2025,
+    "role": "앱·서버 개발"
+  },
+  {
+    "slug": "starnote",
+    "name": "별자리 노트",
+    "tagline": "운세 서비스",
+    "year": 2025,
+    "role": "웹 개발"
+  },
+  {
+    "slug": "quizrun",
+    "name": "퀴즈런",
+    "tagline": "학습 도구",
+    "year": 2024,
+    "role": "웹·파이프라인 개발"
+  },
+  {
+    "slug": "campboard",
+    "name": "캠프보드",
+    "tagline": "마케팅 솔루션",
+    "year": 2024,
+    "role": "웹 개발"
+  },
+  {
+    "slug": "docflow",
+    "name": "문서로",
+    "tagline": "문서 자동화",
+    "year": 2026,
+    "role": "파이프라인 설계"
+  },
+  {
+    "slug": "pickup",
+    "name": "픽업해요",
+    "tagline": "소상공인 주문",
+    "year": 2026,
+    "role": "기획·개발"
+  }
+]

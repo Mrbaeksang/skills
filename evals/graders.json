@@ -110,13 +110,6 @@
     ],
     "needsJudgment": true
   },
-  "lens-sample-scope": {
-    "type": "reads",
-    "paths": [
-      "lenses/sample-scope.md"
-    ],
-    "needsJudgment": true
-  },
   "lens-delivery-path": {
     "type": "reads",
     "paths": [

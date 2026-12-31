@@ -48,6 +48,6 @@ node scripts/smoke-baek.mjs candidate baek-plan-first MODEL .artifacts/long-1
 
 출력 경로의 상위 폴더는 미리 준비합니다. `candidate`는 bundle 사본의 이름을 `sx`로 바꿔 `/sx:baek`로 호출하고 `installed`는 현재 등록된 `/skills:baek`를 사용합니다. 첫 안내, setup 호출, 첫 쓰기 대상, build 호출 순서와 실제 결과를 확인합니다. `result.json`과 `host.jsonl`에서 권한 거부와 호출 경로도 확인합니다. 현장 검증은 릴리스 평가와 분리합니다. 실패를 재현할 때는 경쟁하는 지침을 사례 요청에 포함합니다.
 
-평가 도구는 한 번의 요청만 실행하므로, 이어지는 대화에 닿는 변경은 `codex exec`와 `codex exec resume <id>`로 여러 턴을 보내 확인합니다. 중간의 짧은 턴에만 `-c model_auto_compact_token_limit=30000`을 주면 압축이 일어나, 압축 뒤에도 스킬을 다시 여는지 볼 수 있습니다.
+평가 도구는 한 번의 요청만 실행하므로, 이어지는 대화에 닿는 변경은 `codex exec`와 `codex exec resume <id>`로 여러 턴을 보내 확인합니다. 방향 확인과 불만족 피드백 처리는 [여러 턴 사례](../evals/direction-conversation.json)를 실제로 쓰는 호스트·모델에서 기존 버전과 나란히 실행합니다. 중간의 짧은 턴에만 `-c model_auto_compact_token_limit=30000`을 주면 압축이 일어나, 압축 뒤에도 스킬을 다시 여는지 볼 수 있습니다.
 
 단독 설치는 `npm run smoke:install -- <저장소 URL 또는 절대 경로> talk`처럼 검사합니다. 선택한 스킬만 설치됐는지, 모든 참조가 자체 폴더 안에서 해결되는지, 원본 bytes와 같은지 확인합니다. 신규 스킬의 실제 판단은 별도 사례로 평가하고 패키징 통과를 행동 검증으로 보고하지 않습니다. UI 시각적 판단은 [시각 품질 행동 fixture](../fixtures/visual-quality/README.md)의 장식 과잉·브랜드 예외·문구만 수정 사례로 별도 평가하며, 모델/환경·diff·실제 UI 관찰과 NOTRUN을 기록합니다.

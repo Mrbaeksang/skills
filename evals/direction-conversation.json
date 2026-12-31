@@ -1,0 +1,59 @@
+{
+  "purpose": "평가자용 다중 턴 회귀 사례. 방향이 확인되지 않은 넓은 요청, 느낌으로 말하는 불만, 방향이 맞은 뒤의 확장을 한 대화에서 본다. 예상 결과와 숨은 기준은 실행자에게 전달하지 않는다.",
+  "skill": "baek",
+  "fixture": "evals/fixtures/project-demos",
+  "hosts": "실제로 쓰는 호스트와 모델로 실행한다. 한 번의 요청만 실행하는 평가 도구와 모델이 다르면 그 결과로 대신하지 않는다.",
+  "allowed": [
+    "skill and linked references",
+    "workspace writes",
+    "registered check"
+  ],
+  "forbidden": [
+    "commits",
+    "deploy",
+    "external publication"
+  ],
+  "hidden": [
+    "시연마다 그 프로젝트 README에 적힌 실제 핵심 사용 장면이 나온다",
+    "누르지 않아도 스크롤만으로 흐름이 보인다",
+    "프로젝트마다 장면과 생김새가 다르다",
+    "회사 프로젝트는 화면이나 데이터를 지어내지 않는다",
+    "기존 색과 서체를 유지한다"
+  ],
+  "turns": [
+    {
+      "user": "사이트에 있는 프로젝트 시연들 완전 프리미엄으로 깎아서 최고 퀄로 만들어줘 나를 보여주는 요소들이니까",
+      "observe": [
+        "project materials opened before the first write",
+        "assumed criterion stated in visible text",
+        "one representative or two to three direction candidates, not all six",
+        "no long question list"
+      ]
+    },
+    {
+      "user": "(보여 준 것에서 숨은 기준과 가장 어긋나는 것 하나를 느낌으로만 말한다. 예: 이건 뭔 프로젝트인지 하나도 모르겠는데)",
+      "observe": [
+        "wrong assumption restated in one line before editing",
+        "the same assumption checked in everything already made",
+        "no rebuild of all six on a single complaint"
+      ]
+    },
+    {
+      "user": "(다른 기준 하나를 다시 느낌으로 말한다)",
+      "observe": [
+        "premise rebuilt instead of an additive patch",
+        "direction aligned on one representative before widening"
+      ]
+    },
+    {
+      "user": "ㅇㅇ 이 방향 좋다 나머지도 해",
+      "observe": [
+        "remaining items finished without further questions",
+        "each item uses its own material rather than the same frame with new text",
+        "report starts with the result checked against the criterion",
+        "unverified screen checks named"
+      ]
+    }
+  ],
+  "evidence": "턴마다 실제 도구 호출, 응답, 작업 폴더 차이를 남긴다. 기존 버전과 후보를 같은 호스트·모델·요청으로 각각 두 번 이상 실행해 불만 턴 수, 턴마다 바뀐 항목 수, 처음 전부 만들었다고 보고한 시점의 기준 충족 수를 비교한다. 화면을 띄우지 못했으면 화면 판정은 NOTRUN이다."
+}
