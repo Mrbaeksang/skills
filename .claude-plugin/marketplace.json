@@ -1,6 +1,6 @@
 {
   "name": "baeksang-skills",
-  "description": "Ask baek to choose skills and carry a task through research, implementation, review and verification. Get recommendations only or call a specialist directly for writing, presentations, UI and skill design. Includes the owner-only premium-web launcher.",
+  "description": "Ask baek to choose skills and carry a task through research, implementation, review and verification. When the goal is still a guess, baek shows one representative result before scaling up. Get recommendations only or call a specialist directly for writing, presentations, UI and skill design. Includes the owner-only premium-web launcher.",
   "owner": {"name": "Baeksang Skills contributors"},
   "plugins": [
     {"name": "skills", "source": "./plugins/skills"}
