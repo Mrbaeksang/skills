@@ -36,12 +36,13 @@
 
 | 요구 | 구현 원본 | 검증 |
 |---|---|---|
-| Q-01 운영 중인 서비스와 나란히 놓아 뒤지지 않는 화면 | visual-quality.md, design.md, verify/ui.md | ui-new-screen의 outcome-quality |
+| Q-01 운영 중인 서비스와 나란히 놓아 뒤지지 않는 화면 | ui-quality-bar.md 1절, visual-quality.md, design.md, verify/ui.md | ui-new-screen의 outcome-quality |
 | Q-02 쓸모없는 층을 만들지 않음 | design/structure.md, design.md, scenarios.md | ui-new-screen·ui-states-in-place의 no-extra-depth |
 | Q-03 새 흐름은 시안을 고른 뒤 구현, 명시 위임이면 진행 | design.md, design/compare.md | new-flow-choose, new-flow-delegated |
 | Q-07 레퍼런스는 DOM·계산된 스타일·모션·네트워크를 측정해 옮김 | design/reference-extraction.md | reference-extract |
 | Q-08 기준 서비스를 실행자가 직접 찾고, 작은 UI 추가에도 생성 기본값·층 금지를 적용 | ui-quality-bar.md 1·2절, build·review 진입점 | ui-reference-discovery, ui-small-addition |
 | Q-09 독립 검토자가 원래 과제를 풀고 운영 화면과 비교하며 수정 전후 판단과 데이터 부족을 구분 | ui-quality-bar.md 1절, build·polish 진입점 | ui-reference-discovery, ui-mapping-workspace의 compare-loop·task-readback |
+| Q-21 새 화면이 대상 플랫폼 공식 지침의 바닥(익숙한 컨트롤, 글자 크기·밝기·움직임·폭 설정 대응, 대비·조작 영역 최솟값)을 지키고, 기존 화면의 작은 변경에는 제품이 지원하지 않던 설정을 새로 만들지 않음 | ui-quality-bar.md 바닥, verify/ui.md | ui-new-screen의 platform-floor, ui-small-addition의 범위 보존 |
 | Q-10 띄운 프로세스·임시 파일을 끝내기 전에 좁은 명령으로 정리하고 재확인 | execution-contract.md 신호 표, lenses/owned-cleanup.md | ui-reference-discovery·server-probe-cleanup의 owned-cleanup |
 | Q-04 모델 출력 품질은 고정 평가 세트와 통과율로 다룸 | workflows/model-behavior.md, diagnose·test·build | model-intent-misread, null-bug-no-model-flow |
 | Q-05 최신 통합 브랜치와 기존 수정을 먼저 확인 | execution-contract.md 시작 점검 | already-fixed-upstream |
